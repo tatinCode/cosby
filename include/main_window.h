@@ -10,11 +10,17 @@ class QDockWidget;
 class QLabel;
 class QListWidget;
 class QListWidgetItem;
+class QFileSystemWatcher;
+class QTimer;
 class QToolBar;
 class QToolButton;
 class TimelineView;
 class PreviewWidget;
 class ScriptEditor;
+class ScriptTitleBar;
+class DockHeightLock;
+class DockTitleBars;
+struct source_location;
 class script_host;
 class AppActions;
 class playback_controller;
@@ -36,7 +42,9 @@ class MainWindow : public QMainWindow {
         void on_new_project_from_beatmap();
         void on_run_script();
         void on_open_project();
-        void on_save_project();
+        void on_new_script_file();
+        void on_save_project();     // the file being edited
+        void on_save_all();
         void on_clear_recent_projects();
 
         //project tab
@@ -71,8 +79,14 @@ class MainWindow : public QMainWindow {
 
         //output panel
         enum class OutputKind { info, print, warning, error };
-        void append_output(const QString& text, OutputKind kind, int line = 0);
+        // Warnings and errors with a known `where` jump there on double-click.
+        void append_output(const QString& text, OutputKind kind, const source_location& where, int column = 1);
+        void append_output(const QString& text, OutputKind kind);
         void on_output_activated(QListWidgetItem* item);
+
+        // Brings the Script panel forward and shows `file` (empty: the
+        // current one) at the line.
+        void go_to_source(const QString& file, int line, int column = 1);
 
         //recent projects + window layout (QSettings)
         void add_recent_project(const QString& project_file_path);
@@ -83,6 +97,8 @@ class MainWindow : public QMainWindow {
         // Script on the right; Timeline and Output as tabs at the bottom,
         // Timeline in front. Shows every panel.
         void apply_default_layout();
+        // Title bars and the compact timeline's height, after docks moved.
+        void update_dock_layout();
 
         // View menu: a checkable panel toggle with a key. When the panel is
         // open but behind another tab, the key brings it to the front
@@ -113,15 +129,34 @@ class MainWindow : public QMainWindow {
 
         void new_project_from_beatmap();
         void open_project();
-        // Runs the editor's script; false (errors shown) when it fails.
+        // Runs the start file with the editor's texts; false (errors shown)
+        // when it fails.
         bool run_script();
         void export_storyboard();
 
-        // Writes the editor text to the project's script file.
-        bool save_script();
+        // Writes the editor texts of `files` to the scripts folder; stops
+        // at the first failure (a dialog says why).
+        bool save_script_files(const QStringList& files);
 
         // Asks what to do with unsaved script changes; false means cancel.
         bool maybe_save();
+
+        //script files
+        // Where a file of the editor is on disk; empty without a project or
+        // when it would be outside the scripts folder.
+        QString script_file_path(const QString& file) const;
+        // The editor's files and those on disk.
+        QStringList existing_script_files() const;
+        void rename_script_file(const QString& file);
+        void delete_script_file(const QString& file);
+        // Watches the scripts folder and its subfolders (none without a project).
+        void watch_script_folders();
+        // Takes in files added on disk, drops unmodified ones deleted there.
+        // Open files aren't reloaded.
+        void rescan_script_files();
+        void update_file_list();
+        // Unsaved-changes markers: window title, file picker, Save All.
+        void update_modified_state();
 
         void update_window_title();
         void update_action_state();
@@ -130,15 +165,23 @@ class MainWindow : public QMainWindow {
         //timeline
         TimelineView* m_timeline = nullptr;
         QDockWidget* m_dock_timeline = nullptr;
+        // Compact, it keeps the panel just tall enough while it's in front.
+        DockHeightLock* m_timeline_lock = nullptr;
 
         //editor
         QDockWidget* m_dock_code = nullptr;
+        ScriptTitleBar* m_script_title = nullptr;   // file picker, new, rename, delete
         ScriptEditor* m_editor = nullptr;
+        QFileSystemWatcher* m_script_watcher = nullptr;
+        QTimer* m_rescan_timer = nullptr;
         script_host* m_script = nullptr;
 
         //output
         QDockWidget* m_dock_output = nullptr;
         QListWidget* m_output = nullptr;
+
+        // Timeline and Output lose their title bar while tabbed.
+        DockTitleBars* m_dock_titles = nullptr;
 
         // The layout to go back to when Preview Only is turned off; empty
         // while it's off.
@@ -161,7 +204,10 @@ class MainWindow : public QMainWindow {
         QString m_project_file_path;
         QString m_project_root;
         QString m_asset_root;
-        QString m_script_relative_path = "scripts/main.js";
+        // The start file's folder (absolute; empty without a project) and
+        // the start file in it. Editor files are relative to the folder.
+        QString m_scripts_folder;
+        QString m_start_file = QStringLiteral("main.js");
 
         QString m_osu_file;
         QString m_audio_file;

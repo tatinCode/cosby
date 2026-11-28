@@ -19,6 +19,10 @@ AppActions::AppActions(QObject* parent) : QObject(parent){
     act_new_from_beatmap = new QAction("New Project from Beatmap &Folder...", this);
     act_new_from_beatmap->setIcon(style->standardIcon(QStyle::SP_FileDialogNewFolder));
 
+    act_new_script = new QAction(tr("New &Script File..."), this);
+    act_new_script->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_N));
+    act_new_script->setToolTip(tr("Add a script file to the project's scripts folder (Ctrl+Alt+N)"));
+
     act_open = new QAction("&Open Project...", this);
     act_open->setShortcut(QKeySequence::Open);
     act_open->setIcon(style->standardIcon(QStyle::SP_DialogOpenButton));
@@ -26,7 +30,11 @@ AppActions::AppActions(QObject* parent) : QObject(parent){
     act_save = new QAction("&Save", this);
     act_save->setShortcut(QKeySequence::Save);
     act_save->setIcon(style->standardIcon(QStyle::SP_DialogSaveButton));
-    act_save->setToolTip(tr("Save the script (Ctrl+S)"));
+    act_save->setToolTip(tr("Save the script file you're editing (Ctrl+S)"));
+
+    act_save_all = new QAction(tr("Save A&ll"), this);
+    act_save_all->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
+    act_save_all->setToolTip(tr("Save every script file with unsaved changes (Ctrl+Shift+S)"));
 
     act_clear_recent = new QAction("&Clear Recent Projects", this);
 
@@ -72,7 +80,7 @@ AppActions::AppActions(QObject* parent) : QObject(parent){
     act_about = new QAction("&About cosby", this);
 
     //make shortcuts work app-wide
-    for(QAction* a : {act_new, act_open, act_save, act_exit, act_preview_only}){
+    for(QAction* a : {act_new, act_new_script, act_open, act_save, act_save_all, act_exit, act_preview_only}){
         a->setShortcutContext(Qt::ApplicationShortcut);
     }
 }
@@ -81,7 +89,9 @@ void AppActions::connect_slots(MainWindow* r){ //r is the receiver
     //file tab
     QObject::connect(act_new_from_beatmap, &QAction::triggered, r, &MainWindow::on_new_project_from_beatmap);
     QObject::connect(act_open, &QAction::triggered, r, &MainWindow::on_open_project);
+    QObject::connect(act_new_script, &QAction::triggered, r, &MainWindow::on_new_script_file);
     QObject::connect(act_save, &QAction::triggered, r, &MainWindow::on_save_project);
+    QObject::connect(act_save_all, &QAction::triggered, r, &MainWindow::on_save_all);
     QObject::connect(act_clear_recent, &QAction::triggered, r, &MainWindow::on_clear_recent_projects);
 
     QObject::connect(act_exit, &QAction::triggered, r, &MainWindow::close);

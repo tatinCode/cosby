@@ -9,9 +9,8 @@ class js_bridge;
 // The JS-side handle for one sprite.
 //
 // Holds an index, never a sprite* / sprite&: creating more sprites can
-// reallocate scene::sprites, which would leave a pointer dangling. The run
-// generation makes handles kept from an earlier run (e.g. in a global) fail
-// loudly instead of editing whatever sprite now has the same index.
+// reallocate scene::sprites, which would leave a pointer dangling. Handles
+// can't outlive their run: each run has its own engine and bridge.
 //
 // The handle passed to a loop()/trigger() callback is a proxy for that group:
 // its commands go into the loop or trigger, and it can't nest another one.
@@ -22,9 +21,9 @@ class js_sprite_proxy : public QObject
 public:
         enum class group_kind { none, loop, trigger };
 
-        js_sprite_proxy(js_bridge *bridge, qsizetype index, quint64 generation,
+        js_sprite_proxy(js_bridge *bridge, qsizetype index,
                         group_kind group = group_kind::none, qsizetype group_index = -1)
-                : bridge_(bridge), index_(index), generation_(generation),
+                : bridge_(bridge), index_(index),
                   group_(group), group_index_(group_index) {}
 
         // Every argument arrives as a raw JS value and is checked here, so a
@@ -99,7 +98,6 @@ private:
 
         js_bridge *bridge_;
         qsizetype index_;
-        quint64 generation_;
         group_kind group_;
         qsizetype group_index_;
 };

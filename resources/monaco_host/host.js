@@ -6,17 +6,36 @@
 
     var host = null;
     var editor = null;
-    var generation = 0;
-    var model_serial = 0;
 
-    // Every model gets its own URI: the TypeScript worker caches files by
-    // name + version, and a new model restarts at version 1, so reusing a
-    // name would keep autocomplete/diagnostics on the previous script.
-    function create_model(text) {
-        model_serial += 1;
-        var uri = monaco.Uri.parse('file:///cosby/script-' + model_serial + '.js');
+    // One model per script file, by its path ("fx/stars.js"), at
+    // file:///scripts/<path>, so the TypeScript worker can follow imports
+    // between them for autocomplete.
+    //
+    // Models are never disposed: the worker caches files by name + version,
+    // and a new model restarts at version 1, so a disposed and recreated
+    // name would keep autocomplete on the old text. A removed file's model
+    // is emptied and kept (dead) instead, ready to come back.
+    var files = {};     // path -> { model, generation, live, view_state }
+    var shown = null;   // path of the file on screen
+    var placeholder = null;
 
-        return monaco.editor.createModel(text, 'javascript', uri);
+    function file_entry(path) {
+        var entry = files[path];
+
+        if (!entry) {
+            var model = monaco.editor.createModel('', 'javascript', monaco.Uri.file('/scripts/' + path));
+
+            entry = { model: model, generation: 0, live: false, view_state: null };
+            files[path] = entry;
+
+            model.onDidChangeContent(function () {
+                if (entry.live) {
+                    host.notify_content_changed(path, model.getValue(), entry.generation);
+                }
+            });
+        }
+
+        return entry;
     }
 
     // For custom schemes URL.origin is "null", so Monaco would think its own
@@ -51,18 +70,76 @@
         }
     });
 
-    function set_text(text, new_generation) {
-        generation = new_generation;
+    // setValue() also clears the model's undo history.
+    function load_file(path, text, generation) {
+        var entry = file_entry(path);
 
-        // A fresh model: clears undo history and markers of the old script.
-        var old_model = editor.getModel();
-        editor.setModel(null);
+        entry.live = false;
+        entry.model.setValue(text);
+        entry.generation = generation;
+        entry.view_state = null;
+        entry.live = true;
+        monaco.editor.setModelMarkers(entry.model, MARKER_OWNER, []);
+    }
 
-        if (old_model) {
-            old_model.dispose();
+    function show_file(path) {
+        var entry = files[path];
+
+        if (!entry || !entry.live) {
+            return;
         }
 
-        editor.setModel(create_model(text));
+        if (shown && files[shown] && shown !== path) {
+            files[shown].view_state = editor.saveViewState();
+        }
+
+        shown = path;
+        editor.setModel(entry.model);
+
+        if (entry.view_state) {
+            editor.restoreViewState(entry.view_state);
+        }
+    }
+
+    function rename_file(from, to) {
+        var old_entry = files[from];
+
+        if (!old_entry || !old_entry.live) {
+            return;
+        }
+
+        var entry = file_entry(to);
+        var view_state = from === shown ? editor.saveViewState() : old_entry.view_state;
+
+        entry.live = false;
+        entry.model.setValue(old_entry.model.getValue());
+        entry.generation = old_entry.generation;
+        entry.view_state = view_state;
+        entry.live = true;
+
+        if (from === shown) {
+            shown = to;
+            editor.setModel(entry.model);
+
+            if (view_state) {
+                editor.restoreViewState(view_state);
+            }
+        }
+
+        remove_file(from);
+    }
+
+    function remove_file(path) {
+        var entry = files[path];
+
+        if (!entry || path === shown) {
+            return;
+        }
+
+        entry.live = false;
+        entry.model.setValue('');
+        entry.view_state = null;
+        monaco.editor.setModelMarkers(entry.model, MARKER_OWNER, []);
     }
 
     function set_markers(errors) {
@@ -106,14 +183,19 @@
         // Scripts run in QJSEngine: plain ECMAScript, no DOM.
         ts.javascriptDefaults.setCompilerOptions({
             target: ts.ScriptTarget.ES2020,
+            module: ts.ModuleKind.ESNext,
+            moduleResolution: ts.ModuleResolutionKind.NodeJs,
             allowNonTsExtensions: true,
             allowJs: true,
             lib: ['es2020']
         });
         ts.javascriptDefaults.addExtraLib(host.type_definitions, 'file:///cosby.d.ts');
 
+        // Shown until C++ hands over the files, then never again.
+        placeholder = monaco.editor.createModel('', 'javascript', monaco.Uri.parse('inmemory://cosby/empty.js'));
+
         editor = monaco.editor.create(document.getElementById('editor'), {
-            model: create_model(''),
+            model: placeholder,
             theme: 'vs-dark',
             automaticLayout: true,
             fontSize: 15,
@@ -126,13 +208,13 @@
             tabSize: 4,
             insertSpaces: true,
             minimap: { enabled: false },
+            // A narrow gutter: no icon column (errors are squiggles), room
+            // for 3 digits (it widens past 999), folding arrows kept.
+            glyphMargin: false,
+            lineNumbersMinChars: 3,
+            lineDecorationsWidth: 6,
             scrollBeyondLastLine: false,
             fixedOverflowWidgets: true
-        });
-
-        // Editor-level event, so it follows model replacement.
-        editor.onDidChangeModelContent(function () {
-            host.notify_content_changed(editor.getValue(), generation);
         });
 
         // Fallbacks in case a key reaches the page instead of the Qt shortcut.
@@ -143,13 +225,22 @@
             host.notify_run();
         });
 
-        host.set_text_requested.connect(set_text);
+        host.load_requested.connect(load_file);
+        host.show_requested.connect(show_file);
+        host.rename_requested.connect(rename_file);
+        host.remove_requested.connect(remove_file);
         host.markers_requested.connect(set_markers);
         host.go_to_requested.connect(go_to);
 
         // Used by MonacoEditor::sync() through runJavaScript().
         window.cosbyGetText = function () {
-            return { text: editor.getValue(), generation: generation };
+            var entry = shown ? files[shown] : null;
+
+            if (!entry || !entry.live) {
+                return null;
+            }
+
+            return { file: shown, text: entry.model.getValue(), generation: entry.generation };
         };
 
         host.notify_ready();

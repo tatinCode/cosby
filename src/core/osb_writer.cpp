@@ -131,7 +131,7 @@ namespace {
 QString write_osb(const scene& sc, QList<osb_warning>* warnings){
     auto warn = [warnings](const sprite& s, const QString& message){
         if(warnings){
-            warnings->append({QString("%1: %2").arg(sprite_label(s), message), s.source_line});
+            warnings->append({QString("%1: %2").arg(sprite_label(s), message), s.source});
         }
     };
 
@@ -260,7 +260,7 @@ QString write_osb(const scene& sc, QList<osb_warning>* warnings){
 
         if(!is_safe_asset_path(path) && warnings){
             warnings->append({QString("%1: sound path must be relative to the beatmap folder, "
-                                      "without \"..\"; osu! won't find it").arg(smp.path), smp.source_line});
+                                      "without \"..\"; osu! won't find it").arg(smp.path), smp.source});
         }
 
         out += QString("Sample,%1,%2,\"%3\",%4\n").arg(

@@ -2,8 +2,11 @@
 
 #include <QFontDatabase>
 #include <QFontMetricsF>
+#include <QPlainTextDocumentLayout>
 #include <QPlainTextEdit>
+#include <QScrollBar>
 #include <QTextBlock>
+#include <QTextDocument>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -24,21 +27,90 @@ PlainScriptEditor::PlainScriptEditor(QWidget* parent) :
     m_edit->setLineWrapMode(QPlainTextEdit::NoWrap);
     m_edit->setTabStopDistance(4 * QFontMetricsF(m_edit->font()).horizontalAdvance(QLatin1Char(' ')));
 
-    connect(m_edit, &QPlainTextEdit::textChanged, this, [this]{
-        if(!m_loading){
-            editor_text_changed(m_edit->toPlainText());
-        }
-    });
+    replay_documents();
 }
 
-void PlainScriptEditor::load_into_widget(const QString& text){
+void PlainScriptEditor::document_loaded(const QString& file, const QString& text){
+    page& p = m_pages[file];
+
+    if(!p.document){
+        p.document = new QTextDocument(this);
+        p.document->setDocumentLayout(new QPlainTextDocumentLayout(p.document));
+        p.document->setDefaultFont(m_edit->font());
+
+        QTextDocument* document = p.document;
+
+        connect(document, &QTextDocument::contentsChanged, this, [this, document]{
+            if(m_loading){
+                return;
+            }
+
+            for(auto it = m_pages.cbegin(); it != m_pages.cend(); ++it){
+                if(it->document == document){
+                    editor_text_changed(it.key(), document->toPlainText());
+                    return;
+                }
+            }
+        });
+    }
+
     m_loading = true;
-    m_edit->setPlainText(text);     // also clears the undo history
-    m_edit->setExtraSelections({});
+    p.document->setPlainText(text);     // also clears the undo history
     m_loading = false;
+
+    p.cursor = 0;
+    p.scroll = 0;
+
+    if(file == m_shown){
+        m_edit->setExtraSelections({});
+    }
 }
 
-void PlainScriptEditor::show_errors(const QList<ScriptError>& errors){
+void PlainScriptEditor::document_shown(const QString& file){
+    const auto next = m_pages.constFind(file);
+
+    if(next == m_pages.cend() || next->document == m_edit->document()){
+        m_shown = file;
+        return;
+    }
+
+    if(m_pages.contains(m_shown)){
+        page& previous = m_pages[m_shown];
+        previous.cursor = m_edit->textCursor().position();
+        previous.scroll = m_edit->verticalScrollBar()->value();
+    }
+
+    m_shown = file;
+
+    m_loading = true;
+    m_edit->setExtraSelections({});
+    m_edit->setDocument(next->document);
+    m_loading = false;
+
+    QTextCursor cursor(next->document);
+    cursor.setPosition(qBound(0, next->cursor, next->document->characterCount() - 1));
+    m_edit->setTextCursor(cursor);
+    m_edit->verticalScrollBar()->setValue(next->scroll);
+}
+
+void PlainScriptEditor::document_renamed(const QString& from, const QString& to){
+    m_pages.insert(to, m_pages.take(from));
+
+    if(m_shown == from){
+        m_shown = to;
+    }
+}
+
+void PlainScriptEditor::document_removed(const QString& file){
+    const page p = m_pages.take(file);
+
+    // ScriptEditor shows another file first; never delete the one on screen.
+    if(p.document && p.document != m_edit->document()){
+        p.document->deleteLater();
+    }
+}
+
+void PlainScriptEditor::apply_errors(const QList<ScriptError>& errors){
     QList<QTextEdit::ExtraSelection> selections;
 
     for(const ScriptError& error : errors){

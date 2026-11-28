@@ -16,7 +16,9 @@ public:
     QAction* act_new = nullptr;
     QAction* act_new_from_beatmap = nullptr;
     QAction* act_open = nullptr;
+    QAction* act_new_script = nullptr;
     QAction* act_save = nullptr;
+    QAction* act_save_all = nullptr;
     QAction* act_clear_recent = nullptr;
     QAction* act_exit = nullptr;
 

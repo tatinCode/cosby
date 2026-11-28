@@ -210,14 +210,14 @@ class TestOsbWriter : public QObject{
             sprite s = faded_sprite("sb/flame.v2.png");
             s.frame_count = 2;
             s.frame_delay = 100;
-            s.source_line = 4;
+            s.source.line = 4;
             sc.sprites << s;
 
             QList<osb_warning> warnings;
             write_osb(sc, &warnings);
             QCOMPARE(warnings.size(), 1);
             QVERIFY(warnings[0].message.contains("exactly one dot"));
-            QCOMPARE(warnings[0].line, 4);
+            QCOMPARE(warnings[0].source.line, 4);
         }
 
         void writes_loops_and_triggers_unexpanded(){
@@ -260,7 +260,7 @@ class TestOsbWriter : public QObject{
         void leaves_out_empty_groups_and_warns(){
             scene sc;
             sprite s = faded_sprite("a.png");
-            s.source_line = 9;
+            s.source.line = 9;
 
             loop_group empty_loop;
             empty_loop.start = 100;
@@ -279,7 +279,7 @@ class TestOsbWriter : public QObject{
             QCOMPARE(warnings.size(), 2);
             QVERIFY(warnings[0].message.contains("loop at 100 ms has no commands"));
             QVERIFY(warnings[1].message.contains("Passing trigger has no commands"));
-            QCOMPARE(warnings[1].line, 9);
+            QCOMPARE(warnings[1].source.line, 9);
         }
 
         void warns_when_only_triggers_would_show_a_sprite(){
@@ -333,13 +333,13 @@ class TestOsbWriter : public QObject{
 
         void warns_about_unsafe_sample_paths(){
             scene sc;
-            sc.samples << sample{0, layer_t::foreground, "../x.wav", 100, 12};
+            sc.samples << sample{0, layer_t::foreground, "../x.wav", 100, {QString(), 12}};
 
             QList<osb_warning> warnings;
             write_osb(sc, &warnings);
             QCOMPARE(warnings.size(), 1);
             QVERIFY(warnings[0].message.startsWith("../x.wav: sound path"));
-            QCOMPARE(warnings[0].line, 12);
+            QCOMPARE(warnings[0].source.line, 12);
         }
 
         void writes_paths_with_forward_slashes(){
@@ -352,12 +352,12 @@ class TestOsbWriter : public QObject{
 
             sprite empty;
             empty.path = "empty.png";
-            empty.source_line = 3;
+            empty.source.line = 3;
             sc.sprites << empty;
 
             sprite odd = faded_sprite("../outside.png");
             odd.name = "odd";
-            odd.source_line = 7;
+            odd.source.line = 7;
             odd.cmds << make_command(cmd_t::move_x, 500, 200, 1, 2);
             sc.sprites << odd;
 
@@ -370,11 +370,11 @@ class TestOsbWriter : public QObject{
 
             QCOMPARE(warnings.size(), 3);
             QVERIFY(warnings[0].message.startsWith("empty.png: has no commands"));
-            QCOMPARE(warnings[0].line, 3);
+            QCOMPARE(warnings[0].source.line, 3);
 
             QVERIFY(warnings[1].message.startsWith("odd: image path \"../outside.png\""));
             QVERIFY(warnings[2].message.contains("ends (200 ms) before it starts (500 ms)"));
-            QCOMPARE(warnings[2].line, 7);
+            QCOMPARE(warnings[2].source.line, 7);
         }
 };
 
@@ -532,7 +532,7 @@ class TestStoryboardExport : public QObject{
             flame.frame_count = 3;
             flame.frame_delay = 50;
             sc.sprites << flame;
-            sc.samples << sample{0, layer_t::foreground, "sb/hit.wav", 100, 0};
+            sc.samples << sample{0, layer_t::foreground, "sb/hit.wav", 100, {QString(), 0}};
 
             QCOMPARE(used_files(sc), QStringList({"bg.jpg", "sb/flame0.png", "sb/flame1.png",
                                                   "sb/flame2.png", "sb/hit.wav"}));
@@ -549,7 +549,7 @@ class TestStoryboardExport : public QObject{
             flame.frame_count = 3;
             flame.frame_delay = 50;
             sc.sprites << flame;
-            sc.samples << sample{0, layer_t::foreground, "sb/hit.wav", 100, 0};
+            sc.samples << sample{0, layer_t::foreground, "sb/hit.wav", 100, {QString(), 0}};
 
             const auto p = plan(f, sc);
             QVERIFY(p.has_value());
@@ -591,23 +591,23 @@ class TestAssetCheck : public QObject{
             scene sc;
             sprite here = faded_sprite("here.png");
             sprite gone = faded_sprite("sb\\gone.png");
-            gone.source_line = 5;
+            gone.source.line = 5;
             sprite gone_again = faded_sprite("sb/gone.png");
-            gone_again.source_line = 8;
+            gone_again.source.line = 8;
             sprite unsafe = faded_sprite("/abs/x.png");
-            unsafe.source_line = 9;
+            unsafe.source.line = 9;
             sc.sprites << here << gone << gone_again << unsafe;
 
-            sc.samples << sample{0, layer_t::foreground, "boom.wav", 100, 11};
+            sc.samples << sample{0, layer_t::foreground, "boom.wav", 100, {QString(), 11}};
 
             const auto problems = check_assets(sc, {dir.path()});
             QCOMPARE(problems.size(), 3);
             QCOMPARE(problems[0].message, QString("sb/gone.png: image not found in assets/ or beatmap/"));
-            QCOMPARE(problems[0].source_line, 5);
+            QCOMPARE(problems[0].source.line, 5);
             QVERIFY(problems[1].message.contains("must be relative"));
-            QCOMPARE(problems[1].source_line, 9);
+            QCOMPARE(problems[1].source.line, 9);
             QCOMPARE(problems[2].message, QString("boom.wav: sound not found in assets/ or beatmap/"));
-            QCOMPARE(problems[2].source_line, 11);
+            QCOMPARE(problems[2].source.line, 11);
         }
 
         void groups_missing_animation_frames(){
@@ -645,7 +645,7 @@ class TestAssetCheck : public QObject{
                        << faded_sprite("sb/flair.png")     // a typo, in the other folder
                        << faded_sprite("sb/moon.png")      // nothing like it
                        << faded_sprite("fx/star.png");     // a folder that doesn't exist
-            sc.samples << sample{0, layer_t::foreground, "hit.wav", 100, 3};
+            sc.samples << sample{0, layer_t::foreground, "hit.wav", 100, {QString(), 3}};
 
             const auto problems = check_assets(sc, {assets.path(), beatmap.path()});
             QCOMPARE(problems.size(), 6);

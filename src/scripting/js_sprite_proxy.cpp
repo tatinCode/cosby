@@ -11,12 +11,11 @@
 #include <QRegularExpression>
 
 sprite *js_sprite_proxy::target() {
-    sprite *s = bridge_ ? bridge_->sprite_for(index_, generation_) : nullptr;
+    sprite *s = bridge_ ? bridge_->sprite_for(index_) : nullptr;
 
     if (!s) {
         if (QJSEngine *engine = qjsEngine(this)) {
-            engine->throwError(QJSValue::ReferenceError,
-                               QStringLiteral("This sprite belongs to an earlier run of the script"));
+            engine->throwError(QJSValue::ReferenceError, QStringLiteral("This sprite no longer exists"));
         }
     }
 
@@ -385,7 +384,7 @@ bool js_sprite_proxy::run_group(const QJSValue &body, group_kind kind, qsizetype
     }
 
     // No parent: the JS garbage collector owns it.
-    auto *group = new js_sprite_proxy(bridge_, index_, generation_, kind, group_index);
+    auto *group = new js_sprite_proxy(bridge_, index_, kind, group_index);
     const QJSValue result = body.call({engine->newQObject(group)});
 
     if (result.isError()) {

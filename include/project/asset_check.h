@@ -9,7 +9,7 @@
 // A file the storyboard uses that the preview (and export) can't find.
 struct asset_problem{
     QString message;        // e.g. "sb/star.png: not found in assets/ or beatmap/"
-    int source_line = 0;    // the script line that uses it; 0 when unknown
+    source_location source;     // the script line that uses it
 };
 
 /**
