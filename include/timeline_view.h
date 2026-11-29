@@ -38,6 +38,8 @@ public:
 
     void setCompact(bool compact);
     bool isCompact() const { return m_compact; }
+    // All compact mode draws: the strip and the footer.
+    static constexpr int compactHeight(){ return compact_strip_height + footer_height; }
     // Checkable; the time bar's button uses it, menus can too.
     QAction* compactAction() const { return m_compact_action; }
 
@@ -69,7 +71,8 @@ signals:
     // go quiet while it moves.
     void scrubStarted();
     void scrubFinished();
-    void sourceLineActivated(int line);
+    // A double-click on a sprite, group or command: where the script made it.
+    void sourceActivated(const source_location& where);
     void layerVisibilityChanged(layer_t layer, bool visible);
     void compactChanged(bool compact);
 
@@ -90,6 +93,8 @@ private:
     static constexpr int header_width = 220;
     static constexpr int row_height = 22;
     static constexpr int footer_height = 24;
+    // Sprite bars, sample diamonds, beat ticks (see paint_compact()).
+    static constexpr int compact_strip_height = 44;
 
     int header_w() const { return m_compact ? 0 : header_width; }   // the names column
     QRect track_rect() const;           // bars area (right of the names, above the footer)

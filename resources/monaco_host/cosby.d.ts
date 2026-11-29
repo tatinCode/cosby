@@ -1,5 +1,19 @@
 // Types for the Cosby script API (editor autocomplete only; scripts are plain JavaScript).
 // Keep in sync with js_bridge, js_sprite_proxy and the bootstrap in script_host.cpp.
+//
+// Scripts are JavaScript modules, run in strict mode, starting from the
+// project's script file. Other files in the scripts folder (and its
+// subfolders) are shared with export/import:
+//
+//     // fx/stars.js
+//     export function star(x, y) { return SceneApi.sprite("star.png", { x, y }); }
+//
+//     // main.js
+//     import { star } from "./fx/stars.js";
+//     star(320, 240);
+//
+// Paths are relative to the importing file and must stay inside the
+// scripts folder. SceneApi, print and the other globals here need no import.
 
 /**
  * Easing curve: one of osu!'s 35, by name (any case) or by osu!'s number

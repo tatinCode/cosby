@@ -19,6 +19,10 @@ AppActions::AppActions(QObject* parent) : QObject(parent){
     act_new_from_beatmap = new QAction("New Project from Beatmap &Folder...", this);
     act_new_from_beatmap->setIcon(style->standardIcon(QStyle::SP_FileDialogNewFolder));
 
+    act_new_script = new QAction(tr("New &Script File..."), this);
+    act_new_script->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_N));
+    act_new_script->setToolTip(tr("Add a script file to the project's scripts folder (Ctrl+Alt+N)"));
+
     act_open = new QAction("&Open Project...", this);
     act_open->setShortcut(QKeySequence::Open);
     act_open->setIcon(style->standardIcon(QStyle::SP_DialogOpenButton));
@@ -26,7 +30,11 @@ AppActions::AppActions(QObject* parent) : QObject(parent){
     act_save = new QAction("&Save", this);
     act_save->setShortcut(QKeySequence::Save);
     act_save->setIcon(style->standardIcon(QStyle::SP_DialogSaveButton));
-    act_save->setToolTip(tr("Save the script (Ctrl+S)"));
+    act_save->setToolTip(tr("Save the script file you're editing (Ctrl+S)"));
+
+    act_save_all = new QAction(tr("Save A&ll"), this);
+    act_save_all->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
+    act_save_all->setToolTip(tr("Save every script file with unsaved changes (Ctrl+Shift+S)"));
 
     act_clear_recent = new QAction("&Clear Recent Projects", this);
 
@@ -43,6 +51,10 @@ AppActions::AppActions(QObject* parent) : QObject(parent){
     act_run->setToolTip(tr("Run the script and refresh the preview (F5)"));
     act_run->setIcon(style->standardIcon(QStyle::SP_MediaSeekForward));
     //setIcon(Qicon(":/icon/run.svg"));     //<-for the icon
+    act_run_on_save = new QAction(tr("Run on &Save"), this);
+    act_run_on_save->setCheckable(true);
+    act_run_on_save->setToolTip(tr("Run the script whenever a script file is saved, here or in another editor"));
+
     act_export = new QAction(tr("E&xport .osb"), this);
     act_export->setToolTip(tr("Write the storyboard into the beatmap folder in osu! (asks before replacing files)"));
 
@@ -65,6 +77,11 @@ AppActions::AppActions(QObject* parent) : QObject(parent){
     act_preview_only->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F));
     act_preview_only->setToolTip(tr("Hide all panels so the preview fills the window (Ctrl+Shift+F to bring them back)"));
 
+    act_external_editor = new QAction(tr("Use &External Editor"), this);
+    act_external_editor->setCheckable(true);
+    act_external_editor->setToolTip(tr("Edit the scripts in another program: the script panel is hidden "
+                                       "and Run Script reads the files from disk"));
+
     act_reset_layout = new QAction(tr("&Reset Layout"), this);
     act_reset_layout->setToolTip(tr("Put every panel back where it started and show them all"));
 
@@ -72,7 +89,7 @@ AppActions::AppActions(QObject* parent) : QObject(parent){
     act_about = new QAction("&About cosby", this);
 
     //make shortcuts work app-wide
-    for(QAction* a : {act_new, act_open, act_save, act_exit, act_preview_only}){
+    for(QAction* a : {act_new, act_new_script, act_open, act_save, act_save_all, act_exit, act_preview_only}){
         a->setShortcutContext(Qt::ApplicationShortcut);
     }
 }
@@ -81,7 +98,9 @@ void AppActions::connect_slots(MainWindow* r){ //r is the receiver
     //file tab
     QObject::connect(act_new_from_beatmap, &QAction::triggered, r, &MainWindow::on_new_project_from_beatmap);
     QObject::connect(act_open, &QAction::triggered, r, &MainWindow::on_open_project);
+    QObject::connect(act_new_script, &QAction::triggered, r, &MainWindow::on_new_script_file);
     QObject::connect(act_save, &QAction::triggered, r, &MainWindow::on_save_project);
+    QObject::connect(act_save_all, &QAction::triggered, r, &MainWindow::on_save_all);
     QObject::connect(act_clear_recent, &QAction::triggered, r, &MainWindow::on_clear_recent_projects);
 
     QObject::connect(act_exit, &QAction::triggered, r, &MainWindow::close);
@@ -89,6 +108,7 @@ void AppActions::connect_slots(MainWindow* r){ //r is the receiver
     //project tab
     QObject::connect(act_update_beatmap, &QAction::triggered, r, &MainWindow::on_update_beatmap);
     QObject::connect(act_run, &QAction::triggered, r, &MainWindow::on_run_script);
+    QObject::connect(act_run_on_save, &QAction::toggled, r, &MainWindow::on_run_on_save);
     QObject::connect(act_export, &QAction::triggered, r, &MainWindow::on_export_osb);
 
     //playback
@@ -98,6 +118,7 @@ void AppActions::connect_slots(MainWindow* r){ //r is the receiver
     //view tab
     QObject::connect(act_preview_only, &QAction::toggled, r, &MainWindow::on_preview_only);
     QObject::connect(act_reset_layout, &QAction::triggered, r, &MainWindow::on_reset_layout);
+    QObject::connect(act_external_editor, &QAction::toggled, r, &MainWindow::on_external_editor);
 
     //help tab
     QObject::connect(act_about, &QAction::triggered, r, &MainWindow::on_about);

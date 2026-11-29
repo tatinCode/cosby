@@ -45,8 +45,8 @@ struct timeline_row {
     int depth = 0;              // indentation level
 
     QString label;
-    QString detail;             // e.g. "line 12" or "4 sprites"
-    int source_line = 0;        // 0 when unknown
+    QString detail;             // e.g. "main.js:12" or "4 sprites"
+    source_location source;     // where the script made it; unknown for layers
     cmd_t command_type = cmd_t::fade;   // command lanes only
 
     QString key;                // stable across reruns (expand state)

@@ -2,18 +2,46 @@
 #include "scripting/js_options.h"
 #include "core/name_hint.h"
 
+#include <QDir>
+#include <QUrl>
+
 #include <cmath>
 
 js_bridge::js_bridge(QJSEngine *eng, scene *sc, QObject *parent)
     : QObject(parent), eng_(eng), sc_(sc) {}
 
-void js_bridge::begin_run() {
+void js_bridge::begin_run(const QString &module_folder) {
     *sc_ = scene{};
-    ++generation_;
+    module_folder_ = module_folder;
 }
 
-::sprite *js_bridge::sprite_for(qsizetype index, quint64 generation) {
-    if (generation != generation_ || index < 0 || index >= sc_->sprites.size()) {
+QString js_bridge::source_file(const QString &url) const {
+    const QUrl parsed(url);
+
+    // Module URLs are absolute and end in "#module"; "<bootstrap>" and
+    // "<preload>" (classic scripts) are neither.
+    if (module_folder_.isEmpty() || !parsed.isLocalFile() || parsed.fragment() != QStringLiteral("module")
+            || !QDir::isAbsolutePath(parsed.toLocalFile())) {
+        return {};
+    }
+
+    const QString relative = QDir(module_folder_).relativeFilePath(parsed.toLocalFile());
+
+    if (relative == QStringLiteral("..") || relative.startsWith(QStringLiteral("../")) || QDir::isAbsolutePath(relative)) {
+        return {};
+    }
+
+    return relative;
+}
+
+source_location js_bridge::located(const QString &source_url, int source_line) const {
+    const QString file = source_file(source_url);
+
+    return file.isEmpty() ? source_location{} : source_location{file, source_line};
+}
+
+::sprite *js_bridge::sprite_for(qsizetype index) {
+    if (index < 0 || index >= sc_->sprites.size()) {
         return nullptr;
     }
 
@@ -50,7 +78,8 @@ namespace {
 }
 
 QObject *js_bridge::add_sprite(const QJSValue &path, const QJSValue &layer, const QJSValue &origin,
-                               const QJSValue &x, const QJSValue &y, int source_line) {
+                               const QJSValue &x, const QJSValue &y,
+                               const QString &source_url, int source_line) {
     js_args a(QStringLiteral("add_sprite(path, layer, origin, x, y)"));
     const QString path_text = a.text(path, "path");
     const QString layer_text = a.text(layer, "layer");
@@ -63,11 +92,11 @@ QObject *js_bridge::add_sprite(const QJSValue &path, const QJSValue &layer, cons
         return nullptr;
     }
 
-    return create_sprite(path_text, layer_text, origin_text, x_value, y_value, source_line);
+    return create_sprite(path_text, layer_text, origin_text, x_value, y_value, located(source_url, source_line));
 }
 
 QObject *js_bridge::create_sprite(const QString &path, const QString &layer, const QString &origin,
-                                  double x, double y, int source_line) {
+                                  double x, double y, const source_location &source) {
     const std::optional<layer_t> ly = to_layer(layer);
     const std::optional<origin_t> orr = to_origin(origin);
 
@@ -76,9 +105,9 @@ QObject *js_bridge::create_sprite(const QString &path, const QString &layer, con
     }
 
     const qsizetype index = sc_->add_sprite(path, *ly, *orr, x, y);
-    sc_->sprites[index].source_line = source_line;
+    sc_->sprites[index].source = source;
 
-    return new js_sprite_proxy(this, index, generation_);
+    return new js_sprite_proxy(this, index);
 }
 
 std::optional<layer_t> js_bridge::to_layer(const QString &s) {
@@ -119,13 +148,14 @@ std::optional<origin_t> js_bridge::to_origin(const QString &s) {
     return std::nullopt;
 }
 
-QObject *js_bridge::sprite(const QJSValue &path, const QJSValue &opts, int source_line) {
+QObject *js_bridge::sprite(const QJSValue &path, const QJSValue &opts, const QString &source_url, int source_line) {
     const QString where = QStringLiteral("sprite(path, options)");
     js_options o(opts, where, sprite_keys);
-    return sprite_from(where, path, o, source_line);
+    return sprite_from(where, path, o, located(source_url, source_line));
 }
 
-QObject *js_bridge::sprite_from(const QString &where, const QJSValue &path, js_options &o, int source_line) {
+QObject *js_bridge::sprite_from(const QString &where, const QJSValue &path, js_options &o,
+                                const source_location &source) {
     js_args a(where);
     const QString path_text = a.text(path, "path");
 
@@ -149,7 +179,7 @@ QObject *js_bridge::sprite_from(const QString &where, const QJSValue &path, js_o
         return nullptr;
     }
 
-    QObject *proxy = create_sprite(path_text, layer, origin, x, y, source_line);
+    QObject *proxy = create_sprite(path_text, layer, origin, x, y, source);
 
     if (proxy) {
         sc_->sprites.back().name = name;
@@ -158,7 +188,8 @@ QObject *js_bridge::sprite_from(const QString &where, const QJSValue &path, js_o
     return proxy;
 }
 
-QObject *js_bridge::animation(const QJSValue &path, const QJSValue &opts, int source_line) {
+QObject *js_bridge::animation(const QJSValue &path, const QJSValue &opts,
+                              const QString &source_url, int source_line) {
     const QString where = QStringLiteral("animation(path, options)");
     js_options o(opts, where, sprite_keys + QStringList{
             QStringLiteral("frameCount"), QStringLiteral("frameDelay"), QStringLiteral("loopType")});
@@ -203,7 +234,7 @@ QObject *js_bridge::animation(const QJSValue &path, const QJSValue &opts, int so
         return nullptr;
     }
 
-    QObject *proxy = sprite_from(where, path, o, source_line);
+    QObject *proxy = sprite_from(where, path, o, located(source_url, source_line));
 
     if (!proxy) {
         return nullptr;
@@ -217,7 +248,8 @@ QObject *js_bridge::animation(const QJSValue &path, const QJSValue &opts, int so
     return proxy;
 }
 
-void js_bridge::sample(const QJSValue &time, const QJSValue &path, const QJSValue &opts, int source_line) {
+void js_bridge::sample(const QJSValue &time, const QJSValue &path, const QJSValue &opts,
+                       const QString &source_url, int source_line) {
     const QString where = QStringLiteral("sample(time, path, options)");
 
     js_args a(where);
@@ -260,7 +292,7 @@ void js_bridge::sample(const QJSValue &time, const QJSValue &path, const QJSValu
     ::sample smp;
     smp.time = time_value;
     smp.path = path_text;
-    smp.source_line = source_line;
+    smp.source = located(source_url, source_line);
     smp.layer = *ly;
     smp.volume = qRound(volume);
 

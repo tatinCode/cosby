@@ -232,6 +232,20 @@ class TestMonacoEditor : public QObject {
                     js_timeout_ms);
         }
 
+        void reload_keeps_the_cursor(){
+            m_editor->set_text("one\ntwo\nthree\n");
+            QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), QString("one\ntwo\nthree\n"), js_timeout_ms);
+            m_editor->go_to_line(3, 2);
+
+            const QString position = "(p => p.lineNumber + ':' + p.column)(monaco.editor.getEditors()[0].getPosition())";
+            QTRY_COMPARE_WITH_TIMEOUT(eval(*m_editor, position).toString(), QString("3:2"), js_timeout_ms);
+
+            m_editor->reload_file(m_editor->current_file(), "one\nTWO\nthree\n");
+            QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), QString("one\nTWO\nthree\n"), js_timeout_ms);
+            QCOMPARE(eval(*m_editor, position).toString(), QString("3:2"));
+            QVERIFY(!m_editor->is_modified());
+        }
+
         void autocomplete_knows_cosby_api(){
             m_editor->set_text("SceneApi.");
             QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), QString("SceneApi."), js_timeout_ms);
@@ -252,6 +266,78 @@ class TestMonacoEditor : public QObject {
             QVERIFY(names.contains("print"));
             QVERIFY(names.contains("Math"));
             QVERIFY2(!names.contains("document"), "DOM types should not be offered");
+        }
+
+        void each_file_has_its_own_text_and_undo(){
+            m_editor->set_files({{"a.js", "one"}, {"fx/b.js", "two"}}, "a.js");
+            QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), QString("one"), js_timeout_ms);
+
+            type_in_page(*m_editor, "!");
+            QTRY_VERIFY_WITH_TIMEOUT(m_editor->is_modified("a.js"), js_timeout_ms);
+
+            m_editor->show_file("fx/b.js");
+            QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), QString("two"), js_timeout_ms);
+            QCOMPARE(eval(*m_editor, "window.cosbyGetText().file").toString(), QString("fx/b.js"));
+            QVERIFY(!m_editor->is_modified("fx/b.js"));
+
+            m_editor->show_file("a.js");
+            QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), QString("!one"), js_timeout_ms);
+
+            eval(*m_editor, "monaco.editor.getEditors()[0].trigger('test', 'undo'); true");
+            QTRY_COMPARE_WITH_TIMEOUT(m_editor->text("a.js"), QString("one"), js_timeout_ms);
+            QVERIFY(!m_editor->is_modified("a.js"));
+        }
+
+        void markers_follow_their_file(){
+            m_editor->set_files({{"a.js", "one\n"}, {"b.js", "one\ntwo\n"}}, "a.js");
+            QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), QString("one\n"), js_timeout_ms);
+
+            m_editor->show_errors({{2, 0, "bad", false, "b.js"}});
+            QTRY_COMPARE_WITH_TIMEOUT(
+                    eval(*m_editor, "monaco.editor.getModelMarkers({owner: 'cosby'}).length").toInt(), 0, js_timeout_ms);
+
+            m_editor->show_file("b.js");
+            QTRY_COMPARE_WITH_TIMEOUT(
+                    eval(*m_editor, "monaco.editor.getModelMarkers({owner: 'cosby'})"
+                                    ".map(m => m.resource.path + ':' + m.startLineNumber).join('|')").toString(),
+                    QString("/scripts/b.js:2"),
+                    js_timeout_ms);
+
+            m_editor->show_errors({});
+        }
+
+        void rename_and_remove_reach_the_page(){
+            m_editor->set_files({{"a.js", "one"}, {"b.js", "two"}}, "a.js");
+            QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), QString("one"), js_timeout_ms);
+
+            QVERIFY(m_editor->rename_file("a.js", "fx/a.js"));
+            QTRY_COMPARE_WITH_TIMEOUT(eval(*m_editor, "window.cosbyGetText().file").toString(), QString("fx/a.js"), js_timeout_ms);
+            QCOMPARE(page_text(*m_editor), QString("one"));
+
+            // Typing after the rename lands in the renamed file.
+            type_in_page(*m_editor, "!");
+            QTRY_COMPARE_WITH_TIMEOUT(m_editor->text("fx/a.js"), QString("!one"), js_timeout_ms);
+
+            QVERIFY(m_editor->remove_file("fx/a.js"));
+            QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), QString("two"), js_timeout_ms);
+            QCOMPARE(eval(*m_editor, "window.cosbyGetText().file").toString(), QString("b.js"));
+        }
+
+        void autocomplete_knows_other_files_exports(){
+            const QString main = "import {  } from './fx/stars.js';\n";
+            m_editor->set_files({{"main.js", main},
+                                 {"fx/stars.js", "export function star(x) {}\nexport const moon = 1;\n"}},
+                                "main.js");
+            QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), main, js_timeout_ms);
+
+            // Inside the braces: only fx/stars.js can offer these.
+            const QStringList names = completions(*m_editor, 9);
+            QVERIFY2(names.contains("star"), qPrintable(names.mid(0, 40).join(", ")));
+            QVERIFY2(names.contains("moon"), qPrintable(names.mid(0, 40).join(", ")));
+
+            // Back to one empty file for the tests after this one.
+            m_editor->set_files({}, QString());
+            QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), QString(), js_timeout_ms);
         }
 
         void text_set_before_ready_is_shown_and_tracked(){

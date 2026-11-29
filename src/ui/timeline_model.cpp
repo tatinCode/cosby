@@ -61,9 +61,6 @@ namespace {
         return s.name.isEmpty() ? QFileInfo(s.path).fileName() : s.name;
     }
 
-    QString line_detail(int line){
-        return line > 0 ? QStringLiteral("line %1").arg(line) : QString();
-    }
 }
 
 QString timeline_model::layer_name(layer_t layer){
@@ -138,8 +135,8 @@ void timeline_model::add_sprite_rows(qsizetype index, int depth, const QString& 
     row.layer = s.layer;
     row.depth = depth;
     row.label = display_name(s);
-    row.detail = line_detail(s.source_line);
-    row.source_line = s.source_line;
+    row.detail = s.source.text();
+    row.source = s.source;
     row.key = key;
     row.expandable = !s.cmds.isEmpty() || !s.loops.isEmpty() || !s.triggers.isEmpty();
     row.expanded = row.expandable && is_expanded(key, false);
@@ -170,7 +167,7 @@ void timeline_model::add_sprite_rows(qsizetype index, int depth, const QString& 
         lane.depth = depth + 1;
         lane.label = command_name(cmd_t(type));
         lane.command_type = cmd_t(type);
-        lane.source_line = s.source_line;
+        lane.source = s.source;
         lane.key = key + QStringLiteral("/") + QString::number(type);
         lane.first_sprite = index;
         lane.sprite_count = 1;
@@ -203,7 +200,7 @@ void timeline_model::add_sprite_rows(qsizetype index, int depth, const QString& 
         lane.layer = s.layer;
         lane.depth = depth + 1;
         lane.label = label;
-        lane.source_line = s.source_line;
+        lane.source = s.source;
         lane.key = key + suffix;
         lane.first_sprite = index;
         lane.sprite_count = 1;
@@ -328,10 +325,10 @@ void timeline_model::rebuild(){
         for(qsizetype index : members){
             const sprite& s = m_scene.sprites.at(index);
             QString key = QStringLiteral("%1|%2|%3|%4")
-                .arg(layer_name(layer), QString::number(s.source_line), s.path, s.name);
+                .arg(layer_name(layer), s.source.text(), s.path, s.name);
 
             // Unknown line: nothing to group by, every sprite stands alone.
-            if(s.source_line <= 0){
+            if(!s.source.known()){
                 const int ordinal = ungrouped_count[key]++;
                 key += QStringLiteral("#") + QString::number(ordinal);
             }
@@ -359,8 +356,8 @@ void timeline_model::rebuild(){
             group.layer = layer;
             group.depth = 1;
             group.label = QStringLiteral("%1 ×%2").arg(display_name(first), QString::number(e.members.size()));
-            group.detail = line_detail(first.source_line);
-            group.source_line = first.source_line;
+            group.detail = first.source.text();
+            group.source = first.source;
             group.key = group_key;
             group.expandable = true;
             group.expanded = is_expanded(group_key, false);

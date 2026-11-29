@@ -10,10 +10,12 @@ namespace Menus{
         auto* file = bar->addMenu("&File");
         file->addAction(a->act_new);
         file->addAction(a->act_new_from_beatmap);
+        file->addAction(a->act_new_script);
         file->addSeparator();
         file->addAction(a->act_open);
         a->menu_recent = file->addMenu("Open &Recent");
         file->addAction(a->act_save);
+        file->addAction(a->act_save_all);
         file->addSeparator();
         file->addAction(a->act_exit);
 
@@ -22,6 +24,7 @@ namespace Menus{
         proj->addAction(a->act_update_beatmap);
         proj->addSeparator();
         proj->addAction(a->act_run);
+        proj->addAction(a->act_run_on_save);
         proj->addAction(a->act_export);
 
         //playback tab

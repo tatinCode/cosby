@@ -27,7 +27,7 @@ namespace {
     qsizetype add(scene& sc, const QString& path, layer_t layer, int line,
             QVector<command> cmds = {}, const QString& name = QString()){
         const qsizetype index = sc.add_sprite(path, layer, origin_t::center, 320, 240);
-        sc.sprites[index].source_line = line;
+        sc.sprites[index].source.line = line;
         sc.sprites[index].name = name;
         sc.sprites[index].cmds = std::move(cmds);
         return index;
@@ -98,7 +98,7 @@ class TestTimelineModel : public QObject {
             const timeline_row& group = model.rows().at(3);
             QCOMPARE(group.kind, timeline_row_kind::group);
             QCOMPARE(group.sprite_count, qsizetype(3));
-            QCOMPARE(group.source_line, 5);
+            QCOMPARE(group.source.line, 5);
             QCOMPARE(group.detail, QString("line 5"));
             QVERIFY(group.expandable);
             QVERIFY(!group.expanded);   // collapsed by default
@@ -338,8 +338,8 @@ class TestTimelineModel : public QObject {
         void samples_have_a_row_of_their_own(){
             scene sc;
             add(sc, "a.png", layer_t::foreground, 1, {make_command(cmd_t::fade, 0, 100)});
-            sc.samples << sample{2500, layer_t::foreground, "hit.wav", 100, 4}
-                       << sample{50, layer_t::pass, "pass.wav", 60, 5};
+            sc.samples << sample{2500, layer_t::foreground, "hit.wav", 100, {QString(), 4}}
+                       << sample{50, layer_t::pass, "pass.wav", 60, {QString(), 5}};
 
             timeline_model model;
             model.set_scene(sc);
@@ -359,7 +359,7 @@ class TestTimelineModel : public QObject {
 
         void only_samples_is_not_empty(){
             scene sc;
-            sc.samples << sample{100, layer_t::foreground, "hit.wav", 100, 1};
+            sc.samples << sample{100, layer_t::foreground, "hit.wav", 100, {QString(), 1}};
 
             timeline_model model;
             model.set_scene(sc);
@@ -543,7 +543,7 @@ namespace {
 
         auto add = [&sc](const QString& path, layer_t layer, int line, const QString& name = {}){
             const qsizetype i = sc.add_sprite(path, layer, origin_t::center, 0, 0);
-            sc.sprites[i].source_line = line;
+            sc.sprites[i].source.line = line;
             sc.sprites[i].name = name;
             sc.sprites[i].cmds = {fade(0, 4000)};
         };
@@ -681,7 +681,7 @@ class TestTimelineView : public QObject {
             QVERIFY2(band != image.pixelColor(image.width() / 2 - 20, 2), qPrintable(band.name()));
 
             // No rows to click on.
-            QSignalSpy lines(view.get(), &TimelineView::sourceLineActivated);
+            QSignalSpy lines(view.get(), &TimelineView::sourceActivated);
             QTest::mouseDClick(view.get(), Qt::LeftButton, {}, QPoint(120, 20));
             QCOMPARE(lines.count(), 0);
 
@@ -747,7 +747,7 @@ class TestTimelineView : public QObject {
         void paints_loops_triggers_and_samples(){
             scene sc;
             const qsizetype i = sc.add_sprite("a.png", layer_t::foreground, origin_t::center, 0, 0);
-            sc.sprites[i].source_line = 1;
+            sc.sprites[i].source.line = 1;
             sc.sprites[i].cmds = {fade(0, 100)};
 
             loop_group many;
@@ -763,7 +763,7 @@ class TestTimelineView : public QObject {
             trigger.trigger = "Passing";
             trigger.end = 3000;
             sc.sprites[i].triggers << trigger;
-            sc.samples << sample{1500, layer_t::foreground, "hit.wav", 100, 2};
+            sc.samples << sample{1500, layer_t::foreground, "hit.wav", 100, {QString(), 2}};
 
             TimelineView view;
             view.resize(900, 400);
@@ -785,19 +785,19 @@ class TestTimelineView : public QObject {
 
         void double_click_opens_the_creating_line(){
             auto view = make_view();
-            QSignalSpy spy(view.get(), &TimelineView::sourceLineActivated);
+            QSignalSpy spy(view.get(), &TimelineView::sourceActivated);
 
             QTest::mouseDClick(view.get(), Qt::LeftButton, {}, QPoint(120, row_y(3)));
             QTest::mouseDClick(view.get(), Qt::LeftButton, {}, QPoint(header_width + 200, row_y(5)));
 
             QCOMPARE(spy.count(), 2);
-            QCOMPARE(spy.at(0).at(0).toInt(), 2);
-            QCOMPARE(spy.at(1).at(0).toInt(), 7);
+            QCOMPARE(spy.at(0).at(0).value<source_location>().line, 2);
+            QCOMPARE(spy.at(1).at(0).value<source_location>().line, 7);
         }
 
         void double_click_on_a_layer_toggles_it(){
             auto view = make_view();
-            QSignalSpy spy(view.get(), &TimelineView::sourceLineActivated);
+            QSignalSpy spy(view.get(), &TimelineView::sourceActivated);
 
             QTest::mouseDClick(view.get(), Qt::LeftButton, {}, QPoint(120, row_y(0)));
 
@@ -936,10 +936,10 @@ class TestTimelineView : public QObject {
             QCoreApplication::sendEvent(view.get(), &zoom);
 
             // Scrolled down by 3 rows: the first visible row is now "p.png ×3" (line 2).
-            QSignalSpy spy(view.get(), &TimelineView::sourceLineActivated);
+            QSignalSpy spy(view.get(), &TimelineView::sourceActivated);
             QTest::mouseDClick(view.get(), Qt::LeftButton, {}, QPoint(120, row_y(0)));
             QCOMPARE(spy.count(), 1);
-            QCOMPARE(spy.first().at(0).toInt(), 2);
+            QCOMPARE(spy.first().at(0).value<source_location>().line, 2);
         }
 
         // Footer: "00:12:345" as plain text; clicking opens a box with the ms.
@@ -1135,7 +1135,7 @@ class TestTimelineView : public QObject {
         void footer_clicks_beside_the_time_do_nothing(){
             auto view = make_view();
             QSignalSpy seek(view.get(), &TimelineView::requestSeek);
-            QSignalSpy open(view.get(), &TimelineView::sourceLineActivated);
+            QSignalSpy open(view.get(), &TimelineView::sourceActivated);
 
             const QPoint in_footer(header_width + 100, view->height() - footer_height / 2);
             QTest::mouseClick(view.get(), Qt::LeftButton, {}, in_footer);

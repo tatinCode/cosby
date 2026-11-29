@@ -16,6 +16,13 @@
 #include "core/osb_writer.h"
 #include "ui/script_editor.h"
 #include "ui/script_editor_factory.h"
+#include "ui/script_title_bar.h"
+#include "ui/dock_height_lock.h"
+#include "ui/dock_title_bars.h"
+#include "ui/dock_group.h"
+#include "ui/script_tab_close.h"
+#include "scripting/script_files.h"
+#include "project/session.h"
 
 #include <QAction>
 #include <QKeySequence>
@@ -32,6 +39,9 @@
 #include <QFileInfo>
 #include <QTextStream>
 #include <QDir>
+#include <QDirIterator>
+#include <QFileSystemWatcher>
+#include <QLineEdit>
 #include <QFileDialog>
 #include <QInputDialog>
 #include <QJsonDocument>
@@ -53,6 +63,15 @@
 #include <algorithm>
 
 namespace {
+    // Where an Output warning or error points to.
+    constexpr int output_file_role = Qt::UserRole;
+    constexpr int output_line_role = Qt::UserRole + 1;
+    constexpr int output_column_role = Qt::UserRole + 2;
+
+    // Settings for the script editor.
+    const QString external_editor_key = QStringLiteral("script/external_editor");
+    const QString run_on_save_key = QStringLiteral("script/run_on_save");
+
     QStringList find_osu_files(const QString& folder){
         QDir dir(folder);
         
@@ -180,8 +199,10 @@ MainWindow::MainWindow(QWidget* parent):
 
     m_actions = new AppActions(this);
 
-    //objectNames let saveState()/restoreState() remember the layout
+    //objectNames let saveState()/restoreState() remember the layout.
+    //Without GroupedDragging a tab can't be dragged out of its group.
     setDockOptions(QMainWindow::AnimatedDocks | QMainWindow::AllowTabbedDocks);
+    setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
 
     //bottom: timeline
     m_dock_timeline = new QDockWidget(tr("Timeline"), this);
@@ -192,13 +213,63 @@ MainWindow::MainWindow(QWidget* parent):
     //bottom right: script output and errors
     create_output_dock();
 
+    //the two stay where they are: compact, the panel changes height when
+    //the tabs switch, and a tab moving under the cursor got dragged out
+    pin_dock_group(this, {m_dock_timeline, m_dock_output}, Qt::BottomDockWidgetArea);
+
     //right: code editor (Monaco when available, plain text otherwise)
     m_dock_code = new QDockWidget(tr("Script (JS)"), this);
     m_dock_code->setObjectName("dock_script");
     addDockWidget(Qt::RightDockWidgetArea, m_dock_code);
 
+    //the script files live in its title bar: tabs and the Files pop-up
+    m_script_title = new ScriptTitleBar(m_dock_code);
+    m_dock_code->setTitleBarWidget(m_script_title);
+
     QString editor_notice;
     attach_editor(create_script_editor(m_dock_code, &editor_notice));
+
+    connect(m_script_title, &ScriptTitleBar::file_activated, this, [this](const QString& file){
+        m_editor->show_file(file);
+        m_editor->setFocus();
+    });
+    connect(m_script_title, &ScriptTitleBar::new_requested, this, &MainWindow::new_script_file);
+    connect(m_script_title, &ScriptTitleBar::rename_requested, this, &MainWindow::rename_script_file);
+    connect(m_script_title, &ScriptTitleBar::delete_requested, this, &MainWindow::delete_script_file);
+    connect(m_script_title, &ScriptTitleBar::close_requested, this, &MainWindow::close_script_tabs_of);
+    connect(m_script_title, &ScriptTitleBar::open_files_changed, this, &MainWindow::store_script_tabs);
+
+    //tab keys, wherever the focus is in the Script panel (floating too)
+    auto add_tab_key = [this](const QList<QKeySequence>& keys, auto handler){
+        auto* action = new QAction(m_dock_code);
+        action->setShortcuts(keys);
+        action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        m_dock_code->addAction(action);
+        connect(action, &QAction::triggered, this, handler);
+    };
+    add_tab_key({QKeySequence(Qt::CTRL | Qt::Key_Tab)}, [this]{
+        m_editor->show_file(m_script_title->neighbour(1));
+    });
+    add_tab_key({QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab)}, [this]{
+        m_editor->show_file(m_script_title->neighbour(-1));
+    });
+    add_tab_key({QKeySequence(Qt::CTRL | Qt::Key_W)}, [this]{
+        close_script_tabs_of({m_editor->current_file()});
+    });
+
+    //once all docks exist: both watch every one of them
+    m_dock_titles = new DockTitleBars(this, {m_dock_timeline, m_dock_output});
+    m_timeline_lock = new DockHeightLock(this, m_dock_timeline);
+
+    //files added, changed or deleted outside cosby; a burst of changes
+    //(an editor saving through a temporary file) is one rescan
+    m_script_watcher = new QFileSystemWatcher(this);
+    m_rescan_timer = new QTimer(this);
+    m_rescan_timer->setSingleShot(true);
+    m_rescan_timer->setInterval(200);
+    connect(m_script_watcher, &QFileSystemWatcher::directoryChanged, m_rescan_timer, qOverload<>(&QTimer::start));
+    connect(m_script_watcher, &QFileSystemWatcher::fileChanged, m_rescan_timer, qOverload<>(&QTimer::start));
+    connect(m_rescan_timer, &QTimer::timeout, this, &MainWindow::rescan_script_files);
 
     //click to focus, so Space (play/pause) works there
     m_preview->setFocusPolicy(Qt::ClickFocus);
@@ -224,10 +295,8 @@ MainWindow::MainWindow(QWidget* parent):
     });
 
     //timeline -> code and preview
-    connect(m_timeline, &TimelineView::sourceLineActivated, this, [this](int line){
-        m_dock_code->show();
-        m_dock_code->raise();
-        m_editor->go_to_line(line);
+    connect(m_timeline, &TimelineView::sourceActivated, this, [this](const source_location& where){
+        go_to_source(where.file, where.line);
     });
     connect(m_timeline, &TimelineView::layerVisibilityChanged, m_preview, &PreviewWidget::set_layer_visible);
 
@@ -239,15 +308,29 @@ MainWindow::MainWindow(QWidget* parent):
     m_actions->connect_slots(this);
 
     m_actions->menu_view->setToolTipsVisible(true);
-    add_panel_action(m_dock_code, tr("Show or hide the script editor (Alt+1)"), QKeySequence(Qt::ALT | Qt::Key_1));
+    m_script_panel_action = add_panel_action(m_dock_code, tr("Show or hide the script editor (Alt+1)"),
+                                             QKeySequence(Qt::ALT | Qt::Key_1));
     add_panel_action(m_dock_timeline, tr("Show or hide the timeline (Alt+2)"), QKeySequence(Qt::ALT | Qt::Key_2));
     add_panel_action(m_dock_output, tr("Show or hide the script output (Alt+3)"), QKeySequence(Qt::ALT | Qt::Key_3));
     m_actions->menu_view->addSeparator();
     m_actions->menu_view->addAction(m_timeline->compactAction());
+    m_actions->menu_view->addAction(m_actions->act_external_editor);
     m_actions->menu_view->addSeparator();
     m_actions->menu_view->addAction(m_actions->act_preview_only);
     m_actions->menu_view->addAction(m_actions->act_reset_layout);
     rebuild_recent_menu();
+
+    {
+        // As they were left; no questions on the way in.
+        QSettings settings;
+        m_external_editor = settings.value(external_editor_key, false).toBool();
+        m_run_on_save = settings.value(run_on_save_key, false).toBool();
+
+        const QSignalBlocker block_external(m_actions->act_external_editor);
+        const QSignalBlocker block_run(m_actions->act_run_on_save);
+        m_actions->act_external_editor->setChecked(m_external_editor);
+        m_actions->act_run_on_save->setChecked(m_run_on_save);
+    }
 
     restore_window_layout();
 
@@ -259,6 +342,9 @@ MainWindow::MainWindow(QWidget* parent):
     if(!editor_notice.isEmpty()){
         show_info(editor_notice);
     }
+
+    //once the window is up, so a failure's dialog shows on top of it
+    QTimer::singleShot(0, this, &MainWindow::reopen_last_project);
 }
 
 MainWindow::~MainWindow() = default;
@@ -331,7 +417,11 @@ void MainWindow::create_output_dock(){
     tabifyDockWidget(m_dock_timeline, m_dock_output);
 }
 
-void MainWindow::append_output(const QString& text, OutputKind kind, int line){
+void MainWindow::append_output(const QString& text, OutputKind kind){
+    append_output(text, kind, source_location{});
+}
+
+void MainWindow::append_output(const QString& text, OutputKind kind, const source_location& where, int column){
     // Cap the panel so a print() in a big loop can't grow it forever.
     constexpr int max_items = 2000;
 
@@ -350,23 +440,47 @@ void MainWindow::append_output(const QString& text, OutputKind kind, int line){
         case OutputKind::warning:
             item->setForeground(QColor(0xe5, 0xc0, 0x7b));
             item->setIcon(style()->standardIcon(QStyle::SP_MessageBoxWarning));
-            item->setData(Qt::UserRole, line);
             break;
         case OutputKind::error:
             item->setForeground(QColor(0xf4, 0x87, 0x71));
             item->setIcon(style()->standardIcon(QStyle::SP_MessageBoxCritical));
-            item->setData(Qt::UserRole, line);
             break;
+    }
+
+    if(where.known() && (kind == OutputKind::warning || kind == OutputKind::error)){
+        item->setData(output_file_role, where.file);
+        item->setData(output_line_role, where.line);
+        item->setData(output_column_role, column);
     }
 
     m_output->scrollToItem(item);
 }
 
 void MainWindow::on_output_activated(QListWidgetItem* item){
-    const int line = item ? item->data(Qt::UserRole).toInt() : 0;
+    const int line = item ? item->data(output_line_role).toInt() : 0;
 
     if(line > 0){
-        m_editor->go_to_line(line);
+        go_to_source(item->data(output_file_role).toString(), line,
+                     std::max(1, item->data(output_column_role).toInt()));
+    }
+}
+
+void MainWindow::go_to_source(const QString& file, int line, int column){
+    if(line <= 0){
+        return;
+    }
+
+    // The file is open in the other editor; the message says where.
+    if(m_external_editor){
+        return;
+    }
+
+    drop_preview_only();
+    m_dock_code->show();
+    m_dock_code->raise();
+
+    if(file.isEmpty() || m_editor->has_file(file)){
+        m_editor->go_to(file.isEmpty() ? m_editor->current_file() : file, line, column);
     }
 }
 
@@ -569,42 +683,77 @@ void MainWindow::on_save_project(){
     }
 
     after_editor_sync([this]{
-        save_script();
+        if(save_script_files({m_editor->current_file()})){
+            run_after_save();
+        }
     });
 }
 
-bool MainWindow::save_script(){
+void MainWindow::on_save_all(){
+    if(m_project_root.isEmpty()){
+        show_error("Open or create a project before saving");
+        return;
+    }
+
+    after_editor_sync([this]{
+        if(save_script_files(m_editor->modified_files())){
+            run_after_save();
+        }
+    });
+}
+
+bool MainWindow::save_script_files(const QStringList& files){
     if(m_project_root.isEmpty()){
         show_error("Open or create a project before saving");
         return false;
     }
 
-    const QString root = QDir::cleanPath(QFileInfo(m_project_root).absoluteFilePath());
-    const QString path = QDir::cleanPath(QDir(root).absoluteFilePath(m_script_relative_path));
+    const QStringList changed = ScriptDiskSync::changed_on_disk(*m_editor, m_scripts_folder, files);
 
-    // scriptFile comes from project.cosby; never write outside the project.
-    if(path == root || !same_or_child_path(root, path)){
-        QMessageBox::critical(this, "Save Failed",
-                QString("The project's script file is outside the project folder:\n%1").arg(path));
-        return false;
+    if(!changed.isEmpty()){
+        QMessageBox box(QMessageBox::Warning, tr("Changed Outside cosby"),
+                changed.size() == 1 ? tr("%1 was changed by another program since cosby loaded it.").arg(changed.first())
+                                    : tr("These files were changed by another program since cosby loaded them:\n\n%1").arg(changed.join('\n')),
+                QMessageBox::Save | QMessageBox::Cancel, this);
+        box.setInformativeText(tr("Saving writes over those changes with the text in cosby."));
+        box.button(QMessageBox::Save)->setText(tr("Overwrite"));
+        box.setDefaultButton(QMessageBox::Cancel);
+
+        if(box.exec() != QMessageBox::Save){
+            return false;
+        }
     }
 
-    const QString text = m_editor->text();
-    QString error;
+    for(const QString& file : files){
+        const QString path = script_file_path(file);
 
-    if(!write_text_file(path, text, &error)){
-        QMessageBox::critical(this, "Save Failed", error);
-        return false;
+        // Names come from the folder and the New/Rename checks, but never
+        // write outside the scripts folder.
+        if(path.isEmpty()){
+            QMessageBox::critical(this, "Save Failed",
+                    QString("%1 is outside the scripts folder:\n%2").arg(file, QDir::toNativeSeparators(m_scripts_folder)));
+            return false;
+        }
+
+        const QString text = m_editor->text(file);
+        QString error;
+
+        if(!write_text_file(path, text, &error)){
+            QMessageBox::critical(this, "Save Failed", error);
+            return false;
+        }
+
+        m_editor->mark_saved(file, text);
+        show_info(QString("Saved %1").arg(file));
     }
-
-    m_editor->mark_saved(text);
-    show_info(QString("Saved %1").arg(m_script_relative_path));
 
     return true;
 }
 
 bool MainWindow::maybe_save(){
-    if(!m_editor->is_modified()){
+    const QStringList modified = m_editor->modified_files();
+
+    if(modified.isEmpty()){
         return true;
     }
 
@@ -617,13 +766,20 @@ bool MainWindow::maybe_save(){
         return answer == QMessageBox::Discard;
     }
 
-    const auto answer = QMessageBox::warning(this, "Unsaved Changes",
-            QString("Save changes to %1?").arg(m_script_relative_path),
-            QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
-            QMessageBox::Save);
+    QMessageBox box(QMessageBox::Warning, tr("Unsaved Changes"),
+            modified.size() == 1 ? tr("Save changes to %1?").arg(modified.first())
+                                 : tr("Save changes to these files?\n\n%1").arg(modified.join('\n')),
+            QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
+    box.setDefaultButton(QMessageBox::Save);
+
+    if(modified.size() > 1){
+        box.button(QMessageBox::Save)->setText(tr("Save All"));
+    }
+
+    const int answer = box.exec();
 
     if(answer == QMessageBox::Save){
-        return save_script();
+        return save_script_files(modified);
     }
 
     return answer == QMessageBox::Discard;
@@ -646,6 +802,9 @@ void MainWindow::closeEvent(QCloseEvent* event){
         m_close_confirmed = true;
         save_window_layout();
 
+        QSettings settings;
+        remember_last_project(settings, m_project_file_path);
+
         // Not close() directly: this may still run inside closeEvent(),
         // where a nested close() is ignored by Qt.
         QTimer::singleShot(0, this, &QWidget::close);
@@ -659,29 +818,58 @@ void MainWindow::on_run_script(){
     });
 }
 
+void MainWindow::on_run_on_save(bool on){
+    m_run_on_save = on;
+    QSettings().setValue(run_on_save_key, on);
+}
+
+void MainWindow::run_after_save(){
+    if(m_run_on_save){
+        run_script();
+    }
+}
+
 bool MainWindow::run_script(){
     // Each run starts a fresh log; print() output arrives during evaluate().
     m_output->clear();
 
-    const auto error = m_script->evaluate(m_editor->text());
+    // What the editor shows runs, saved or not; files it doesn't have come
+    // from the scripts folder.
+    script_sources sources;
+    sources.folder = m_scripts_folder;
+    sources.start_file = m_start_file;
+
+    // An external editor's files are on disk; without a project there's
+    // only the editor's text.
+    if(!m_external_editor || m_scripts_folder.isEmpty()){
+        for(const QString& file : m_editor->files()){
+            sources.texts.insert(file, m_editor->text(file));
+        }
+    }
+
+    const auto error = m_script->evaluate(sources);
 
     if(error.has_value()){
         QList<ScriptError> errors;
-        const bool in_script = !error->in_preload && error->line > 0;
+        const bool in_script = !error->in_preload && error->where.known();
 
         if(in_script){
-            errors.append(ScriptError{error->line, 0, error->message});
+            errors.append(ScriptError{error->where.line, 0, error->message, false, error->where.file});
         }
 
         m_editor->show_errors(errors);
 
-        // One multi-arg call: chained .arg() would substitute into a message containing "%3".
-        const QString message = QString("%1: %2 (line %3)").arg(
+        // One multi-arg call: chained .arg() would substitute into a message containing "%2".
+        QString message = QString("%1: %2").arg(
                     error->in_preload ? QStringLiteral("Preload error") : QStringLiteral("Error"),
-                    error->message,
-                    QString::number(error->line));
+                    error->message);
 
-        append_output(message, OutputKind::error, in_script ? error->line : 0);
+        if(error->where.known()){
+            message += QString(" (%1)").arg(error->where.text());
+        }
+
+        append_output(message, OutputKind::error, in_script ? error->where : source_location{},
+                      std::max(1, error->column));
         show_output();
 
         m_last_run = ScriptRun::failed;
@@ -717,10 +905,10 @@ bool MainWindow::run_script(){
     }
     else{
         for(const asset_problem& problem : check_assets(sc, asset_folders(m_project_root, m_asset_root))){
-            append_output(problem.message, OutputKind::warning, problem.source_line);
+            append_output(problem.message, OutputKind::warning, problem.source);
 
-            if(problem.source_line > 0){
-                warnings.append(ScriptError{problem.source_line, 0, problem.message, true});
+            if(problem.source.known()){
+                warnings.append(ScriptError{problem.source.line, 0, problem.message, true, problem.source.file});
             }
         }
     }
@@ -836,15 +1024,15 @@ void MainWindow::export_storyboard(){
 
     for(const QString& path : plan->missing){
         warnings.append({QString("%1: not found in assets/ or the beatmap folder; "
-                                 "osu! will skip it").arg(path), 0});
+                                 "osu! will skip it").arg(path), source_location{}});
     }
 
     if(sc.sprites.isEmpty() && sc.samples.isEmpty()){
-        warnings.append({"The storyboard is empty: the script made no sprites or samples", 0});
+        warnings.append(osb_warning{"The storyboard is empty: the script made no sprites or samples", {}});
     }
 
     for(const osb_warning& warning : warnings){
-        append_output(warning.message, OutputKind::warning, warning.line);
+        append_output(warning.message, OutputKind::warning, warning.source);
     }
 
     show_info(tr("Exported %n sprite(s) to %1", nullptr, int(sc.sprites.size()))
@@ -953,27 +1141,55 @@ void MainWindow::rebuild_recent_menu(){
 
 void MainWindow::open_recent_project(const QString& project_file_path){
     after_editor_sync([this, project_file_path]{
-        if(!maybe_save()){
-            return;
-        }
-
-        if(!QFileInfo::exists(project_file_path)){
-            const auto answer = QMessageBox::warning(this, "Project Not Found",
-                    QString("%1\nno longer exists. Remove it from the recent list?")
-                        .arg(QDir::toNativeSeparators(project_file_path)),
-                    QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
-
-            if(answer == QMessageBox::Yes){
-                QStringList list = load_recent();
-                list.removeAll(project_file_path);
-                store_recent(list);
-                rebuild_recent_menu();
-            }
+        if(!maybe_save() || forget_if_missing(project_file_path)){
             return;
         }
 
         open_project_file(project_file_path);
     });
+}
+
+bool MainWindow::forget_if_missing(const QString& project_file_path){
+    if(QFileInfo::exists(project_file_path)){
+        return false;
+    }
+
+    const auto answer = QMessageBox::warning(this, "Project Not Found",
+            QString("%1\nno longer exists. Remove it from the recent list?")
+                .arg(QDir::toNativeSeparators(project_file_path)),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+
+    if(answer == QMessageBox::Yes){
+        QStringList list = load_recent();
+        list.removeAll(project_file_path);
+        store_recent(list);
+        rebuild_recent_menu();
+    }
+
+    return true;
+}
+
+void MainWindow::reopen_last_project(){
+    // Taken, not read: one that fails isn't tried again next time. Opening
+    // it remembers it again.
+    QSettings settings;
+    const QString path = take_last_project(settings);
+
+    if(path.isEmpty() || !m_project_file_path.isEmpty() || forget_if_missing(path)){
+        return;
+    }
+
+    open_project_file(path);    // a failure says why in a dialog
+}
+
+void MainWindow::store_script_tabs(){
+    if(m_opening_project || m_project_file_path.isEmpty()){
+        return;
+    }
+
+    QSettings settings;
+    save_script_tabs(settings, m_project_file_path, {m_script_title->open_files(), m_script_title->current()},
+                     load_recent());
 }
 
 void MainWindow::on_clear_recent_projects(){
@@ -983,6 +1199,11 @@ void MainWindow::on_clear_recent_projects(){
 
 namespace {
     const QString timeline_compact_key = QStringLiteral("timeline/compact");
+    // The panel's height outside compact mode, to go back to.
+    const QString timeline_height_key = QStringLiteral("timeline/free_height");
+
+    // Timeline's height in the default layout, tab bar included.
+    constexpr int default_timeline_height = 260;
 
     // Bumped when the default arrangement changes, so old saved layouts are
     // dropped once. 1: Output became a tab next to Timeline.
@@ -1003,19 +1224,38 @@ void MainWindow::restore_window_layout(){
         resize(size);
     }
 
+    m_timeline_lock->set_free_height(settings.value(timeline_height_key, 0).toInt());
     m_timeline->setCompact(settings.value(timeline_compact_key, false).toBool());
-    connect(m_timeline, &TimelineView::compactChanged, this, [](bool compact){
+    m_timeline_lock->set_height(m_timeline->isCompact() ? TimelineView::compactHeight() : 0);
+
+    connect(m_timeline, &TimelineView::compactChanged, this, [this](bool compact){
         QSettings().setValue(timeline_compact_key, compact);
+        m_timeline_lock->set_height(compact ? TimelineView::compactHeight() : 0);
     });
 
     if(!restoreState(settings.value("window/state").toByteArray(), layout_version)){
         apply_default_layout();
     }
+
+    // A layout saved before they were pinned may have them floating or apart.
+    pin_dock_group(this, {m_dock_timeline, m_dock_output}, Qt::BottomDockWidgetArea);
+    apply_external_editor();
+    update_dock_layout();
+}
+
+void MainWindow::update_dock_layout(){
+    // restoreState() moves docks without telling them all.
+    m_dock_titles->update();
+    m_timeline_lock->update();
 }
 
 void MainWindow::save_window_layout(){
+    // Its normal size is the one to come back to.
+    m_script_title->leave_full_screen();
+
     QSettings settings;
     settings.setValue("window/geometry", saveGeometry());
+    settings.setValue(timeline_height_key, m_timeline_lock->free_height());
 
     // Closed in Preview Only: keep the panels for next time.
     settings.setValue("window/state", m_layout_before_preview_only.isEmpty()
@@ -1039,10 +1279,15 @@ void MainWindow::apply_default_layout(){
 
     // Give the script editor a useful share of the width.
     resizeDocks({m_dock_code}, {width() * 2 / 5}, Qt::Horizontal);
-    resizeDocks({m_dock_timeline}, {260}, Qt::Vertical);
+    resizeDocks({m_dock_timeline}, {default_timeline_height}, Qt::Vertical);
+
+    // Compact, the lock keeps it small; this is the height to go back to.
+    m_timeline_lock->set_free_height(default_timeline_height);
+    apply_external_editor();
+    update_dock_layout();
 }
 
-void MainWindow::add_panel_action(QDockWidget* dock, const QString& tip, const QKeySequence& key){
+QAction* MainWindow::add_panel_action(QDockWidget* dock, const QString& tip, const QKeySequence& key){
     // Our own action instead of the dock's toggleViewAction(), which would
     // close a panel that's only behind another tab.
     auto* action = new QAction(dock->windowTitle(), this);
@@ -1066,6 +1311,8 @@ void MainWindow::add_panel_action(QDockWidget* dock, const QString& tip, const Q
     connect(dock, &QDockWidget::visibilityChanged, dock, [dock](bool visible){
         dock->setProperty("cosby_in_front", visible);
     });
+
+    return action;
 }
 
 void MainWindow::toggle_panel(QDockWidget* dock){
@@ -1087,6 +1334,7 @@ void MainWindow::toggle_panel(QDockWidget* dock){
 
 void MainWindow::on_preview_only(bool on){
     if(on){
+        m_script_title->leave_full_screen();
         m_layout_before_preview_only = saveState(layout_version);
 
         for(QDockWidget* dock : {m_dock_code, m_dock_timeline, m_dock_output}){
@@ -1103,6 +1351,8 @@ void MainWindow::on_preview_only(bool on){
 
     restoreState(m_layout_before_preview_only, layout_version);
     m_layout_before_preview_only.clear();
+    apply_external_editor();
+    update_dock_layout();
     m_preview->show_note({});
 }
 
@@ -1118,6 +1368,61 @@ void MainWindow::drop_preview_only(){
     m_actions->act_preview_only->setChecked(false);
 }
 
+void MainWindow::on_external_editor(bool on){
+    if(on == m_external_editor){
+        return;
+    }
+
+    auto apply = [this, on]{
+        m_external_editor = on;
+        QSettings().setValue(external_editor_key, on);
+        apply_external_editor();
+        update_action_state();
+
+        if(on){
+            show_info(tr("Using an external editor: Run Script (F5) reads the script files from disk"));
+            return;
+        }
+
+        // Up to date with what the other editor did.
+        rescan_script_files();
+        drop_preview_only();
+        m_dock_code->show();
+        m_dock_code->raise();
+    };
+
+    if(!on){
+        apply();
+        return;
+    }
+
+    // What the hidden editor has unsaved would never run; settle it first.
+    after_editor_sync([this, apply]{
+        if(!maybe_save()){
+            const QSignalBlocker block(m_actions->act_external_editor);
+            m_actions->act_external_editor->setChecked(false);
+            return;
+        }
+
+        // Still unsaved: those were discarded.
+        discard_script_changes(*m_editor, *m_script_title, m_editor->modified_files(),
+                               [this](const QString& file){ return script_disk_text(file); });
+        apply();
+    });
+}
+
+void MainWindow::apply_external_editor(){
+    m_script_panel_action->setEnabled(!m_external_editor);
+    m_script_panel_action->setToolTip(m_external_editor
+            ? tr("Turned off while View > Use External Editor is on")
+            : tr("Show or hide the script editor (Alt+1)"));
+
+    if(m_external_editor){
+        m_script_title->leave_full_screen();
+        m_dock_code->hide();
+    }
+}
+
 void MainWindow::on_reset_layout(){
     drop_preview_only();
     apply_default_layout();
@@ -1125,6 +1430,9 @@ void MainWindow::on_reset_layout(){
 
 bool MainWindow::open_project_file(const QString& project_file_path){
     QString error;
+
+    // Read before anything of the new project can overwrite them.
+    const script_tabs tabs = load_script_tabs(QSettings(), project_file_path);
 
     const auto project = load_project_file(project_file_path, &error);
 
@@ -1150,13 +1458,47 @@ bool MainWindow::open_project_file(const QString& project_file_path){
         return false;
     }
 
-    const QString script_file_path = QDir(project_root).filePath(project->script_file);
+    // The start file's folder is the scripts folder. cosby writes, renames
+    // and deletes files there, so it must be inside the project.
+    const QString root = QDir::cleanPath(QFileInfo(project_root).absoluteFilePath());
+    const QString start_path = QDir::cleanPath(QDir(root).absoluteFilePath(project->script_file));
 
-    QString script_contents;
+    if(start_path == root || !same_or_child_path(root, start_path)){
+        report_error("Open Project Failed", QString("The project's script file is outside the project folder:\n%1")
+                .arg(QDir::toNativeSeparators(start_path)));
+        return false;
+    }
 
-    if(!load_text_file(script_file_path, script_contents, &error)){
+    const QString scripts_folder = QFileInfo(start_path).absolutePath();
+    const QString start_file = QFileInfo(start_path).fileName();
+
+    QMap<QString, QString> scripts;
+    QString start_text;
+
+    if(!load_text_file(start_path, start_text, &error)){
         report_error("Open Project Failed", error);
         return false;
+    }
+
+    scripts.insert(start_file, start_text);
+
+    // The others are only imported; one that can't be read is left out
+    // (and fails the run where it's imported).
+    QStringList unreadable;
+
+    for(const QString& file : list_script_files(scripts_folder)){
+        QString text;
+
+        if(file == start_file){
+            continue;
+        }
+
+        if(load_text_file(QDir(scripts_folder).filePath(file), text, nullptr)){
+            scripts.insert(file, text);
+        }
+        else{
+            unreadable.append(file);
+        }
     }
 
     //Only replace the current project after everything loads successfully
@@ -1166,7 +1508,8 @@ bool MainWindow::open_project_file(const QString& project_file_path){
     // Projects from before assets/ existed get one, so there's an obvious
     // place for storyboard images (failing is harmless: nothing is in it).
     QDir(project_root).mkpath(assets_folder_name);
-    m_script_relative_path = project->script_file;
+    m_scripts_folder = scripts_folder;
+    m_start_file = start_file;
 
     // Drop everything that belonged to the previous project.
     m_playback->stop();
@@ -1178,10 +1521,23 @@ bool MainWindow::open_project_file(const QString& project_file_path){
     m_last_run = ScriptRun::none;
 
     apply_beatmap(*beatmap);
-    m_editor->set_text(script_contents);
-    m_editor->show_errors({});
+
+    // The tabs it had last time, the start file's without any.
+    m_opening_project = true;
+    m_editor->set_files(scripts, start_file);
+    update_file_list();
+    m_script_title->set_open_files(tabs.files);
+    m_editor->show_file(tabs.current);
+    m_opening_project = false;
+    store_script_tabs();
+
+    m_disk_sync.clear();
+    watch_script_folders();
 
     add_recent_project(project_file_path);
+
+    QSettings settings;
+    remember_last_project(settings, project_file_path);
 
     update_window_title();
     update_action_state();
@@ -1189,6 +1545,11 @@ bool MainWindow::open_project_file(const QString& project_file_path){
     update_timeline_hint();
 
     show_info(tr("Opened %1").arg(QDir::toNativeSeparators(project_file_path)));
+
+    for(const QString& file : unreadable){
+        append_output(tr("%1: can't read this script file, so it isn't in the editor").arg(file),
+                      OutputKind::warning);
+    }
 
     return true;
 }
@@ -1338,15 +1699,19 @@ void MainWindow::update_mute_button(){
 
 void MainWindow::attach_editor(ScriptEditor* editor){
     m_editor = editor;
-    m_dock_code->setWidget(editor);
     editor->setMinimumSize(1, 1);       // no minimum width
 
-    connect(editor, &ScriptEditor::modified_changed, this, &MainWindow::update_window_title);
+    // A fallback editor takes the failed one's place.
+    m_dock_code->setWidget(editor);
+
+    connect(editor, &ScriptEditor::modified_changed, this, &MainWindow::update_modified_state);
+    connect(editor, &ScriptEditor::files_changed, this, &MainWindow::update_file_list);
+    connect(editor, &ScriptEditor::current_file_changed, m_script_title, &ScriptTitleBar::set_current);
     connect(editor, &ScriptEditor::save_requested, this, &MainWindow::on_save_project);
     connect(editor, &ScriptEditor::run_requested, this, &MainWindow::on_run_script);
     connect(editor, &ScriptEditor::failed, this, &MainWindow::on_editor_failed);
 
-    update_window_title();
+    update_file_list();
 }
 
 void MainWindow::on_editor_failed(const QString& reason){
@@ -1358,7 +1723,7 @@ void MainWindow::on_editor_failed(const QString& reason){
 
     // Keep the text and the saved/unsaved state; only the widget changes.
     ScriptEditor* fallback = create_plain_script_editor(m_dock_code);
-    fallback->restore_state(failed_editor->text(), failed_editor->saved_text());
+    fallback->restore_state(*failed_editor);
 
     failed_editor->disconnect(this);
     attach_editor(fallback);
@@ -1398,9 +1763,320 @@ void MainWindow::update_window_title(){
 void MainWindow::update_action_state(){
     const bool has_project = !m_project_file_path.isEmpty();
 
-    m_actions->act_save->setEnabled(has_project);
+    m_actions->act_new_script->setEnabled(has_project);
+    // An external editor saves its own files.
+    m_actions->act_save->setEnabled(has_project && !m_external_editor);
+    m_actions->act_save_all->setEnabled(has_project && !m_external_editor && !m_editor->modified_files().isEmpty());
+    m_script_title->set_editable(has_project);
     m_actions->act_update_beatmap->setEnabled(has_project);
     m_actions->act_export->setEnabled(has_project);
 }
 
+void MainWindow::update_modified_state(){
+    update_window_title();
+    m_script_title->set_modified(m_editor->modified_files());
+    update_action_state();
+}
 
+void MainWindow::update_file_list(){
+    QStringList files = m_editor->files();
+    sort_script_files(files);
+
+    m_script_title->set_files(files, m_start_file);
+    m_script_title->set_current(m_editor->current_file());
+    update_modified_state();
+}
+
+/**
+ * script files: new, rename, delete, and changes on disk
+ */
+namespace {
+    bool is_reserved_word(const QString& word){
+        static const QStringList words{
+            "await", "break", "case", "catch", "class", "const", "continue", "debugger", "default",
+            "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function",
+            "if", "implements", "import", "in", "instanceof", "interface", "let", "new", "null",
+            "package", "private", "protected", "public", "return", "static", "super", "switch",
+            "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield",
+            "arguments", "eval"};
+
+        return words.contains(word);
+    }
+
+    // "fx/big-stars.js" -> "export function big_stars(){\n}\n"
+    QString starter_text(const QString& file){
+        QString name = QFileInfo(file).completeBaseName();
+
+        for(QChar& c : name){
+            if(!(c.isLetterOrNumber() || c == '_' || c == '$') || c.unicode() > 127){
+                c = '_';
+            }
+        }
+
+        if(name.isEmpty() || name.front().isDigit() || is_reserved_word(name)){
+            name.prepend('_');
+        }
+
+        return QString("export function %1(){\n}\n").arg(name);
+    }
+
+    // Asks for a script file name until it's a usable one; empty on Cancel.
+    QString ask_script_file_name(QWidget* parent, const QString& title, const QString& prompt,
+                                 const QString& start, const QStringList& existing){
+        QString input = start;
+        QString error;
+
+        for(;;){
+            bool ok = false;
+            const QString label = error.isEmpty() ? prompt : QString("%1.\n\n%2").arg(error, prompt);
+
+            input = QInputDialog::getText(parent, title, label, QLineEdit::Normal, input, &ok);
+
+            if(!ok){
+                return {};
+            }
+
+            const QString file = script_file_name(input, existing, &error);
+
+            if(!file.isEmpty()){
+                return file;
+            }
+        }
+    }
+}
+
+std::optional<QString> MainWindow::script_disk_text(const QString& file) const{
+    const QString path = script_file_path(file);
+
+    if(path.isEmpty() || !QFileInfo(path).isFile()){
+        return std::nullopt;
+    }
+
+    return read_script_text(path);
+}
+
+QString MainWindow::script_file_path(const QString& file) const{
+    if(m_scripts_folder.isEmpty() || file.isEmpty()){
+        return {};
+    }
+
+    const QString path = QDir::cleanPath(QDir(m_scripts_folder).absoluteFilePath(file));
+
+    return path != m_scripts_folder && same_or_child_path(m_scripts_folder, path) ? path : QString();
+}
+
+QStringList MainWindow::existing_script_files() const{
+    QStringList files = m_editor->files();
+
+    for(const QString& file : list_script_files(m_scripts_folder)){
+        if(!files.contains(file)){
+            files.append(file);
+        }
+    }
+
+    return files;
+}
+
+void MainWindow::on_new_script_file(){
+    new_script_file(QString());
+}
+
+void MainWindow::new_script_file(const QString& folder){
+    if(m_project_root.isEmpty()){
+        show_error("Open or create a project before adding script files");
+        return;
+    }
+
+    const QString file = ask_script_file_name(this, tr("New Script File"),
+            tr("File name in the scripts folder, e.g. \"stars.js\" or \"fx/stars.js\":"),
+            folder.isEmpty() ? QString() : folder + '/', existing_script_files());
+
+    if(file.isEmpty()){
+        return;
+    }
+
+    const QString path = script_file_path(file);
+
+    // Not a script file (so not in the list), but the name is taken.
+    if(QFileInfo::exists(path)){
+        QMessageBox::critical(this, tr("New Script File"), tr("%1 already exists").arg(file));
+        return;
+    }
+
+    const QString text = starter_text(file);
+    QString error;
+
+    if(path.isEmpty() || !write_text_file(path, text, &error)){
+        QMessageBox::critical(this, tr("New Script File"), path.isEmpty() ? tr("%1 is outside the scripts folder").arg(file) : error);
+        return;
+    }
+
+    m_editor->add_file(file, text);
+    go_to_source(file, 1);
+    show_info(tr("Created %1").arg(file));
+}
+
+void MainWindow::rename_script_file(const QString& file){
+    if(m_project_root.isEmpty() || file == m_start_file || !m_editor->has_file(file)){
+        return;
+    }
+
+    QStringList others = existing_script_files();
+    others.removeAll(file);
+
+    const QString renamed = ask_script_file_name(this, tr("Rename Script File"),
+            tr("New name for %1 in the scripts folder.\n"
+               "Imports of it in other files keep the old name: change them yourself.").arg(file),
+            file, others);
+
+    if(renamed.isEmpty() || renamed == file){
+        return;
+    }
+
+    const QString from = script_file_path(file);
+    const QString to = script_file_path(renamed);
+
+    if(from.isEmpty() || to.isEmpty()){
+        QMessageBox::critical(this, tr("Rename Failed"), tr("%1 is outside the scripts folder").arg(renamed));
+        return;
+    }
+
+    // Only a change of case may land on the file itself.
+    if(QFileInfo::exists(to) && renamed.compare(file, Qt::CaseInsensitive) != 0){
+        QMessageBox::critical(this, tr("Rename Failed"), tr("%1 already exists").arg(renamed));
+        return;
+    }
+
+    // A file that was deleted outside cosby but still has unsaved text only
+    // lives in the editor.
+    if(QFileInfo::exists(from)){
+        if(!QDir().mkpath(QFileInfo(to).absolutePath()) || !QFile::rename(from, to)){
+            QMessageBox::critical(this, tr("Rename Failed"), tr("Could not rename %1 to %2").arg(file, renamed));
+            return;
+        }
+    }
+
+    m_script_title->rename_tab(file, renamed);   // keeps its place
+    m_editor->rename_file(file, renamed);
+    show_info(tr("Renamed %1 to %2").arg(file, renamed));
+}
+
+void MainWindow::delete_script_file(const QString& file){
+    if(m_project_root.isEmpty() || file == m_start_file || !m_editor->has_file(file)){
+        return;
+    }
+
+    const QString question = m_editor->is_modified(file)
+            ? tr("Delete %1 and its unsaved changes?\nThis can't be undone.").arg(file)
+            : tr("Delete %1?\nThis can't be undone.").arg(file);
+
+    if(QMessageBox::question(this, tr("Delete Script File"), question,
+                             QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes){
+        return;
+    }
+
+    const QString path = script_file_path(file);
+
+    if(path.isEmpty() || (QFileInfo::exists(path) && !QFile::remove(path))){
+        QMessageBox::critical(this, tr("Delete Failed"), tr("Could not delete %1").arg(file));
+        return;
+    }
+
+    // The next tab, not whichever file the editor would pick.
+    if(file == m_editor->current_file()){
+        m_editor->show_file(m_script_title->tab_after_closing({file}));
+    }
+
+    m_editor->remove_file(file);
+    show_info(tr("Deleted %1").arg(file));
+}
+
+void MainWindow::close_script_tabs_of(const QStringList& files){
+    after_editor_sync([this, files]{
+        script_tab_close_hooks hooks;
+
+        hooks.ask = [this](const QStringList& modified){
+            QMessageBox box(QMessageBox::Warning, tr("Unsaved Changes"),
+                    modified.size() == 1 ? tr("Save changes to %1 before closing it?").arg(modified.first())
+                                         : tr("Save changes to these files before closing them?\n\n%1").arg(modified.join('\n')),
+                    QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
+            box.setInformativeText(tr("Discard puts them back as they are on disk."));
+            box.setDefaultButton(QMessageBox::Save);
+
+            if(modified.size() > 1){
+                box.button(QMessageBox::Save)->setText(tr("Save All"));
+            }
+
+            return QMessageBox::StandardButton(box.exec());
+        };
+        hooks.save = [this](const QStringList& modified){
+            return save_script_files(modified);
+        };
+        hooks.disk_text = [this](const QString& file){
+            return script_disk_text(file);
+        };
+
+        close_script_tabs(*m_editor, *m_script_title, files, hooks);
+    });
+}
+
+void MainWindow::watch_script_folders(){
+    const QStringList watched = m_script_watcher->directories() + m_script_watcher->files();
+
+    if(!watched.isEmpty()){
+        m_script_watcher->removePaths(watched);
+    }
+
+    if(m_scripts_folder.isEmpty()){
+        return;
+    }
+
+    // Like list_script_files(): hidden folders don't count.
+    QStringList folders{m_scripts_folder};
+    QDirIterator it(m_scripts_folder, QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+
+    while(it.hasNext()){
+        folders.append(it.next());
+    }
+
+    // The files too, for changes to their text. Editors that save through
+    // a temporary file replace the file, which drops it from the watcher:
+    // each rescan adds them again.
+    QStringList paths = folders;
+
+    for(const QString& file : list_script_files(m_scripts_folder)){
+        paths.append(QDir(m_scripts_folder).filePath(file));
+    }
+
+    m_script_watcher->addPaths(paths);
+}
+
+void MainWindow::rescan_script_files(){
+    if(m_scripts_folder.isEmpty()){
+        return;
+    }
+
+    // New subfolders and replaced files need watching again.
+    watch_script_folders();
+
+    // Whether a file has unsaved changes is only known once the editor
+    // delivered its last keystroke.
+    after_editor_sync([this]{
+        const ScriptDiskSync::changes changes = m_disk_sync.update(*m_editor, *m_script_title, m_scripts_folder, m_start_file);
+
+        // A run starts a fresh log: the notes go after it.
+        if(changes.any()){
+            run_after_save();
+        }
+
+        for(const QString& file : changes.reloaded){
+            show_info(tr("Reloaded %1: it was changed outside cosby").arg(file));
+        }
+
+        for(const QString& file : changes.conflicts){
+            append_output(tr("%1 was changed outside cosby. Your unsaved changes here are kept; "
+                             "saving asks before writing over the other version.").arg(file),
+                          OutputKind::warning);
+        }
+    });
+}

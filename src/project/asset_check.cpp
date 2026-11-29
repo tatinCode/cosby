@@ -79,13 +79,13 @@ QList<asset_problem> check_assets(const scene& sc, const QStringList& folders){
         }
 
         if(!is_safe_asset_path(path)){
-            problems.append({unsafe_message.arg(s.path), s.source_line});
+            problems.append({unsafe_message.arg(s.path), s.source});
             continue;
         }
 
         if(!s.is_animation()){
             if(find_asset(folders, path).isEmpty()){
-                problems.append({not_found(path, "image", folders), s.source_line});
+                problems.append({not_found(path, "image", folders), s.source});
             }
             continue;
         }
@@ -99,17 +99,17 @@ QList<asset_problem> check_assets(const scene& sc, const QStringList& folders){
         }
 
         if(missing.size() == 1 && s.frame_count == 1){
-            problems.append({not_found(missing.front(), "animation frame"), s.source_line});
+            problems.append({not_found(missing.front(), "animation frame"), s.source});
         }
         else if(missing.size() == s.frame_count){
             problems.append({QStringLiteral("%1: none of the %2 animation frames found (%3 ... %4) in %5/ or beatmap/")
                     .arg(path).arg(s.frame_count).arg(missing.front(), missing.back(),
-                         QString::fromLatin1(assets_folder_name)), s.source_line});
+                         QString::fromLatin1(assets_folder_name)), s.source});
         }
         else if(!missing.isEmpty()){
             problems.append({QStringLiteral("%1: %2 of %3 animation frames not found: %4")
                     .arg(path).arg(missing.size()).arg(s.frame_count).arg(missing.join(QStringLiteral(", "))),
-                    s.source_line});
+                    s.source});
         }
     }
 
@@ -121,10 +121,10 @@ QList<asset_problem> check_assets(const scene& sc, const QStringList& folders){
         }
 
         if(!is_safe_asset_path(path)){
-            problems.append({unsafe_message.arg(smp.path), smp.source_line});
+            problems.append({unsafe_message.arg(smp.path), smp.source});
         }
         else if(find_asset(folders, path).isEmpty()){
-            problems.append({not_found(path, "sound", folders), smp.source_line});
+            problems.append({not_found(path, "sound", folders), smp.source});
         }
     }
 

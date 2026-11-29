@@ -14,8 +14,8 @@ void MonacoBridge::notify_ready(){
     emit ready();
 }
 
-void MonacoBridge::notify_content_changed(const QString& text, double generation){
-    emit content_changed(text, generation);
+void MonacoBridge::notify_content_changed(const QString& file, const QString& text, double generation){
+    emit content_changed(file, text, generation);
 }
 
 void MonacoBridge::notify_save(){

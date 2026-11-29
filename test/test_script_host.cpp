@@ -21,8 +21,8 @@ class TestScriptHost : public QObject {
 
             const auto& sprites = host.current_scene().sprites;
             QCOMPARE(sprites.size(), qsizetype(2));
-            QCOMPARE(sprites.at(0).source_line, 2);
-            QCOMPARE(sprites.at(1).source_line, 4);
+            QCOMPARE(sprites.at(0).source.line, 2);
+            QCOMPARE(sprites.at(1).source.line, 4);
             QCOMPARE(sprites.at(1).layer, layer_t::background);
         }
 
@@ -38,7 +38,7 @@ class TestScriptHost : public QObject {
             QCOMPARE(sprites.size(), qsizetype(5));
 
             for(const sprite& s : sprites){
-                QCOMPARE(s.source_line, 2);
+                QCOMPARE(s.source.line, 2);
             }
             QCOMPARE(sprites.at(4).x, 4.0);
         }
@@ -55,7 +55,7 @@ class TestScriptHost : public QObject {
                     "[3].map(x => star(x));\n").has_value());
 
             for(const sprite& s : host.current_scene().sprites){
-                QCOMPARE(s.source_line, 2);
+                QCOMPARE(s.source.line, 2);
             }
         }
 
@@ -65,7 +65,7 @@ class TestScriptHost : public QObject {
             QVERIFY(!host.evaluate("", "SceneApi.sprite('pre.png');").has_value());
 
             QCOMPARE(host.current_scene().sprites.size(), qsizetype(1));
-            QCOMPARE(host.current_scene().sprites.first().source_line, 0);
+            QCOMPARE(host.current_scene().sprites.first().source.line, 0);
         }
 
         void name_option_is_stored(){
@@ -113,22 +113,20 @@ class TestScriptHost : public QObject {
             }
         }
 
-        void handles_from_an_earlier_run_fail_loudly(){
+        void nothing_carries_over_from_an_earlier_run(){
             script_host host;
 
-            QVERIFY(!host.evaluate("var kept = SceneApi.sprite('old.png', {});").has_value());
+            // Math is a global every run has, so a handle could hide on it.
+            QVERIFY(!host.evaluate("Math.kept = SceneApi.sprite('old.png', {});").has_value());
 
             const auto error = host.evaluate(
                     "SceneApi.sprite('new.png', {});\n"
-                    "kept.fade({ startTime: 0, endTime: 1, startValue: 0, endValue: 1 });\n");
+                    "Math.kept.fade({ startTime: 0, endTime: 1, startValue: 0, endValue: 1 });\n");
 
             QVERIFY(error.has_value());
-            QVERIFY2(error->message.contains("earlier run"), qPrintable(error->message));
-            QCOMPARE(error->line, 2);
-
-            // Must not have edited the new run's sprite at the same index.
+            QVERIFY2(error->message.startsWith("TypeError"), qPrintable(error->message));
+            QCOMPARE(error->where.line, 2);
             QCOMPARE(host.current_scene().sprites.size(), qsizetype(1));
-            QVERIFY(host.current_scene().sprites.first().cmds.isEmpty());
         }
 
         void each_run_starts_with_an_empty_scene(){
@@ -185,7 +183,7 @@ class TestScriptHost : public QObject {
 
                 QVERIFY2(error.has_value(), call);
                 QVERIFY2(error->message.contains("Unknown easing"), qPrintable(error->message));
-                QCOMPARE(error->line, 2);
+                QCOMPARE(error->where.line, 2);
                 QVERIFY(host.current_scene().sprites.first().cmds.isEmpty());
             }
         }
@@ -254,7 +252,7 @@ class TestScriptHost : public QObject {
 
                 QVERIFY2(error.has_value(), call);
                 QVERIFY2(error->message.contains(expected), qPrintable(call + QString(" -> ") + error->message));
-                QCOMPARE(error->line, 2);
+                QCOMPARE(error->where.line, 2);
             }
         }
 
@@ -275,7 +273,7 @@ class TestScriptHost : public QObject {
             QCOMPARE(sprites[0].loop_type, animation_loop_t::loop_once);
             QCOMPARE(sprites[0].layer, layer_t::background);
             QCOMPARE(sprites[0].x, 10.0);
-            QCOMPARE(sprites[0].source_line, 2);
+            QCOMPARE(sprites[0].source.line, 2);
             QCOMPARE(sprites[0].cmds.size(), qsizetype(1));
             QCOMPARE(sprites[1].loop_type, animation_loop_t::loop_forever);
             QCOMPARE(sprites[1].frame_delay, 12.5);
@@ -294,7 +292,7 @@ class TestScriptHost : public QObject {
                 const auto error = host.evaluate(QString("\n%1\n").arg(call));
 
                 QVERIFY2(error.has_value(), call);
-                QCOMPARE(error->line, 2);
+                QCOMPARE(error->where.line, 2);
                 QVERIFY2(host.current_scene().sprites.isEmpty(), call);
             }
         }
@@ -314,10 +312,10 @@ class TestScriptHost : public QObject {
             QCOMPARE(samples[0].path, QString("sb/hit.wav"));
             QCOMPARE(samples[0].layer, layer_t::foreground);
             QCOMPARE(samples[0].volume, 100);
-            QCOMPARE(samples[0].source_line, 1);
+            QCOMPARE(samples[0].source.line, 1);
             QCOMPARE(samples[1].layer, layer_t::fail);
             QCOMPARE(samples[1].volume, 40);
-            QCOMPARE(samples[1].source_line, 2);
+            QCOMPARE(samples[1].source.line, 2);
 
             // Cleared with the rest of the scene on the next run.
             QVERIFY(!host.evaluate("").has_value());
@@ -334,7 +332,7 @@ class TestScriptHost : public QObject {
                 const auto error = host.evaluate(QString("\n%1\n").arg(call));
 
                 QVERIFY2(error.has_value(), call);
-                QCOMPARE(error->line, 2);
+                QCOMPARE(error->where.line, 2);
                 QVERIFY(host.current_scene().samples.isEmpty());
             }
         }
@@ -383,7 +381,7 @@ class TestScriptHost : public QObject {
 
                 QVERIFY2(error.has_value(), c.call);
                 QCOMPARE(error->message, QString(c.message));
-                QCOMPARE(error->line, 2);
+                QCOMPARE(error->where.line, 2);
             }
         }
 
@@ -450,7 +448,7 @@ class TestScriptHost : public QObject {
                 const auto error = host.evaluate(QString("\n%1\n").arg(call));
 
                 QVERIFY2(error.has_value(), call);
-                QCOMPARE(error->line, 2);
+                QCOMPARE(error->where.line, 2);
 
                 // Nothing half-made: no command, loop or trigger was stored.
                 for(const sprite& s : host.current_scene().sprites){
@@ -539,7 +537,7 @@ class TestScriptHost : public QObject {
             const auto error = host.evaluate("let a = 1;\nnot_defined();\n");
 
             QVERIFY(error.has_value());
-            QCOMPARE(error->line, 2);
+            QCOMPARE(error->where.line, 2);
             QVERIFY(!error->in_preload);
         }
 };

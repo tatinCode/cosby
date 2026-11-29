@@ -14,10 +14,16 @@ add_executable(cosby_tests
     test_beatmap_updater.cpp
     test_timeline.cpp
     test_script_host.cpp
+    test_script_modules.cpp
     test_script_editor.cpp
+    test_script_files.cpp
     test_osb_export.cpp
     test_playback.cpp
     test_preview.cpp
+    test_dock_layout.cpp
+    test_script_title_bar.cpp
+    test_session.cpp
+    test_script_disk_sync.cpp
 
     #code under test
     ${CMAKE_SOURCE_DIR}/src/project/project_file.cpp
@@ -29,6 +35,7 @@ add_executable(cosby_tests
     ${CMAKE_SOURCE_DIR}/src/project/asset_paths.cpp
     ${CMAKE_SOURCE_DIR}/src/project/storyboard_export.cpp
     ${CMAKE_SOURCE_DIR}/src/project/asset_check.cpp
+    ${CMAKE_SOURCE_DIR}/src/project/session.cpp
     ${CMAKE_SOURCE_DIR}/src/core/easing.cpp
     ${CMAKE_SOURCE_DIR}/src/core/name_hint.cpp
     ${CMAKE_SOURCE_DIR}/src/core/osb_writer.cpp
@@ -41,8 +48,16 @@ add_executable(cosby_tests
     ${CMAKE_SOURCE_DIR}/src/scripting/js_bridge.cpp
     ${CMAKE_SOURCE_DIR}/src/scripting/js_sprite_proxy.cpp
     ${CMAKE_SOURCE_DIR}/src/scripting/js_options.cpp
+    ${CMAKE_SOURCE_DIR}/src/scripting/script_files.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/script_editor.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/plain_script_editor.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/script_title_bar.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/script_file_popup.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/script_tab_close.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/script_disk_sync.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/dock_height_lock.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/dock_title_bars.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/dock_group.cpp
     ${CMAKE_SOURCE_DIR}/src/audio/playback_clock.cpp
     ${CMAKE_SOURCE_DIR}/src/audio/sample_schedule.cpp
     ${CMAKE_SOURCE_DIR}/src/audio/sample_mixer.cpp
@@ -56,6 +71,10 @@ add_executable(cosby_tests
     ${CMAKE_SOURCE_DIR}/include/scripting/js_sprite_proxy.h
     ${CMAKE_SOURCE_DIR}/include/ui/script_editor.h
     ${CMAKE_SOURCE_DIR}/include/ui/plain_script_editor.h
+    ${CMAKE_SOURCE_DIR}/include/ui/script_title_bar.h
+    ${CMAKE_SOURCE_DIR}/include/ui/script_file_popup.h
+    ${CMAKE_SOURCE_DIR}/include/ui/dock_height_lock.h
+    ${CMAKE_SOURCE_DIR}/include/ui/dock_title_bars.h
     ${CMAKE_SOURCE_DIR}/include/ui/preview_widget.h
     ${CMAKE_SOURCE_DIR}/include/audio/sample_mixer.h
     ${CMAKE_SOURCE_DIR}/include/audio/sample_bank.h

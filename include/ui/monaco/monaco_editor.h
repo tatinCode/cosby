@@ -36,7 +36,6 @@ class MonacoEditor : public ScriptEditor {
         QWebEnginePage* web_page() const;
 
         void sync(std::function<void()> done) override;
-        void show_errors(const QList<ScriptError>& errors) override;
         void go_to_line(int line, int column = 1) override;
         QString backend_name() const override;
 
@@ -44,20 +43,24 @@ class MonacoEditor : public ScriptEditor {
         void ready();
 
     protected:
-        void load_into_widget(const QString& text) override;
+        void document_loaded(const QString& file, const QString& text, bool keep_view) override;
+        void document_shown(const QString& file) override;
+        void document_renamed(const QString& from, const QString& to) override;
+        void document_removed(const QString& file) override;
+        void apply_errors(const QList<ScriptError>& errors) override;
 
     private:
         void on_page_ready();
         void fail(const QString& reason);
         void push_errors();
-        bool is_current_generation(double generation) const;
+        bool is_current_generation(const QString& file, double generation) const;
 
         QWebEngineProfile* m_profile = nullptr;
         QWebEngineView* m_view = nullptr;
         QWebChannel* m_channel = nullptr;
         MonacoBridge* m_bridge = nullptr;
 
-        QList<ScriptError> m_errors;
+        QList<ScriptError> m_errors;    // of the shown file
         bool m_ready = false;
         bool m_failed = false;
 

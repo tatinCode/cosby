@@ -100,6 +100,28 @@ struct trigger_group
 
 enum class animation_loop_t { loop_forever, loop_once };
 
+// Where in the scripts something was made.
+struct source_location
+{
+    QString file;   // relative to the scripts folder, e.g. "fx/stars.js"; empty when unknown
+    int line{0};    // 1-based; 0 = unknown, e.g. preload code
+
+    bool known() const { return line > 0; }
+
+    // "fx/stars.js:12", or "line 12" without a file; empty when unknown.
+    QString text() const
+    {
+        if(!known()){
+            return {};
+        }
+
+        return file.isEmpty() ? QStringLiteral("line %1").arg(line)
+                              : QStringLiteral("%1:%2").arg(file).arg(line);
+    }
+
+    friend bool operator==(const source_location&, const source_location&) = default;
+};
+
 struct sprite
 {
     QString path;
@@ -110,8 +132,8 @@ struct sprite
 
     QVector<command> cmds;
 
-    // Where the script created it (1-based; 0 = unknown, e.g. preload code).
-    int source_line{0};
+    // Where the script created it.
+    source_location source;
 
     // Optional label from sprite(path, { name }); shown in the timeline.
     QString name;
@@ -135,7 +157,7 @@ struct sample
     layer_t layer{layer_t::foreground};     // never overlay; osu! has no such sample layer
     QString path;
     int volume{100};        // 0-100
-    int source_line{0};
+    source_location source;
 };
 
 struct scene

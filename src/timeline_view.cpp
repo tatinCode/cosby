@@ -867,7 +867,7 @@ QString TimelineView::tooltip_for(int index, int bar_index) const{
     const timeline_row& row = m_model.rows().at(index);
     const scene& sc = m_model.current_scene();
 
-    QString where = row.source_line > 0 ? tr("line %1").arg(row.source_line) : QString();
+    QString where = row.source.text();
 
     if(bar_index < 0){
         // Header tooltip.
@@ -954,8 +954,8 @@ QString TimelineView::tooltip_for(int index, int bar_index) const{
             tr("Not played in the preview yet.")
         };
 
-        if(smp.source_line > 0){
-            lines << tr("line %1").arg(smp.source_line);
+        if(smp.source.known()){
+            lines << smp.source.text();
         }
 
         return lines.join('\n');
@@ -1223,8 +1223,8 @@ void TimelineView::mouseDoubleClickEvent(QMouseEvent* e){
         }
     }
 
-    if(row.source_line > 0){
-        emit sourceLineActivated(row.source_line);
+    if(row.source.known()){
+        emit sourceActivated(row.source);
         return;
     }
 

@@ -9,7 +9,7 @@
 // for. The export still goes through.
 struct osb_warning{
     QString message;
-    int line = 0;       // script line of the sprite (0 when unknown)
+    source_location source;     // where the script made the sprite or sample
 };
 
 /**

@@ -222,9 +222,10 @@ MonacoEditor::MonacoEditor(QWidget* parent) :
     m_view->setContextMenuPolicy(Qt::NoContextMenu);    // Monaco draws its own
 
     connect(m_bridge, &MonacoBridge::ready, this, &MonacoEditor::on_page_ready);
-    connect(m_bridge, &MonacoBridge::content_changed, this, [this](const QString& text, double generation){
-        if(is_current_generation(generation)){
-            editor_text_changed(text);
+    connect(m_bridge, &MonacoBridge::content_changed, this,
+            [this](const QString& file, const QString& text, double generation){
+        if(is_current_generation(file, generation)){
+            editor_text_changed(file, text);
         }
     });
     connect(m_bridge, &MonacoBridge::save, this, &ScriptEditor::save_requested);
@@ -278,11 +279,9 @@ void MonacoEditor::on_page_ready(){
     m_ready = true;
     qCDebug(lc_monaco) << "Monaco ready";
 
-    // Always push: it carries text set before the page was ready (e.g. an
-    // opened project) and the current generation.
-    emit m_bridge->set_text_requested(text(), static_cast<double>(text_generation()));
-
-    push_errors();
+    // Everything set before the page was ready (e.g. an opened project),
+    // with the current generations.
+    replay_documents();
 
     emit ready();
 }
@@ -326,16 +325,18 @@ void MonacoEditor::sync(std::function<void()> done){
 
     QPointer<MonacoEditor> self(this);
 
-    // Returns {text, generation}; the generation check drops an answer that
-    // predates a set_text() the page has not processed yet.
+    // Returns {file, text, generation} of the shown file; the generation
+    // check drops an answer that predates a load the page has not processed yet.
     m_view->page()->runJavaScript(
             QStringLiteral("window.cosbyGetText ? window.cosbyGetText() : null"),
             [self, alive, finish](const QVariant& result){
                 const QVariantMap answer = result.toMap();
 
+                const QString file = answer.value("file").toString();
+
                 if(*alive && self && answer.value("text").typeId() == QMetaType::QString &&
-                        self->is_current_generation(answer.value("generation").toDouble())){
-                    self->editor_text_changed(answer.value("text").toString());
+                        self->is_current_generation(file, answer.value("generation").toDouble())){
+                    self->editor_text_changed(file, answer.value("text").toString());
                 }
 
                 finish();
@@ -344,7 +345,7 @@ void MonacoEditor::sync(std::function<void()> done){
     QTimer::singleShot(sync_timeout_ms, this, finish);
 }
 
-void MonacoEditor::show_errors(const QList<ScriptError>& errors){
+void MonacoEditor::apply_errors(const QList<ScriptError>& errors){
     m_errors = errors;
     push_errors();
 }
@@ -380,15 +381,31 @@ QString MonacoEditor::backend_name() const{
     return QStringLiteral("Monaco");
 }
 
-void MonacoEditor::load_into_widget(const QString& text){
-    // A new model also clears undo history and markers.
-    m_errors.clear();
-
+// Before the page is ready these do nothing: on_page_ready() replays every file.
+void MonacoEditor::document_loaded(const QString& file, const QString& text, bool keep_view){
     if(m_ready){
-        emit m_bridge->set_text_requested(text, static_cast<double>(text_generation()));
+        emit m_bridge->load_requested(file, text, static_cast<double>(text_generation(file)), keep_view);
     }
 }
 
-bool MonacoEditor::is_current_generation(double generation) const{
-    return generation >= 0 && static_cast<quint64>(generation) == text_generation();
+void MonacoEditor::document_shown(const QString& file){
+    if(m_ready){
+        emit m_bridge->show_requested(file);
+    }
+}
+
+void MonacoEditor::document_renamed(const QString& from, const QString& to){
+    if(m_ready){
+        emit m_bridge->rename_requested(from, to);
+    }
+}
+
+void MonacoEditor::document_removed(const QString& file){
+    if(m_ready){
+        emit m_bridge->remove_requested(file);
+    }
+}
+
+bool MonacoEditor::is_current_generation(const QString& file, double generation) const{
+    return generation > 0 && static_cast<quint64>(generation) == text_generation(file);
 }
