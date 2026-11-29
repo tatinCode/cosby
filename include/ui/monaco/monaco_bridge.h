@@ -32,7 +32,8 @@ class MonacoBridge : public QObject {
     signals:
         // to the page
         // Creates the file's model, or replaces its text and undo history.
-        void load_requested(const QString& file, const QString& text, double generation);
+        // `keep_view`: the cursor and scroll position stay (a reload).
+        void load_requested(const QString& file, const QString& text, double generation, bool keep_view);
         void show_requested(const QString& file);
         void rename_requested(const QString& from, const QString& to);
         void remove_requested(const QString& file);

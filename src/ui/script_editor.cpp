@@ -115,6 +115,15 @@ void ScriptEditor::add_file(const QString& file, const QString& text){
     }
 }
 
+void ScriptEditor::reload_file(const QString& file, const QString& text){
+    if(!m_documents.contains(file)){
+        add_file(file, text);
+        return;
+    }
+
+    load(file, text, text, true);
+}
+
 void ScriptEditor::show_file(const QString& file){
     if(file == m_current || !m_documents.contains(file)){
         return;
@@ -262,21 +271,21 @@ QList<ScriptError> ScriptEditor::errors_in(const QString& file) const{
 
 void ScriptEditor::replay_documents(){
     for(auto it = m_documents.cbegin(); it != m_documents.cend(); ++it){
-        document_loaded(it.key(), it->text);
+        document_loaded(it.key(), it->text, false);
     }
 
     document_shown(m_current);
     apply_errors(errors_in(m_current));
 }
 
-void ScriptEditor::load(const QString& file, const QString& text, const QString& saved_text){
+void ScriptEditor::load(const QString& file, const QString& text, const QString& saved_text, bool keep_view){
     document& doc = m_documents[file];
 
     doc.generation = ++m_generation;
     doc.text = text;
     doc.saved_text = saved_text;
 
-    document_loaded(file, text);
+    document_loaded(file, text, keep_view);
 
     // document_loaded() may report the text back; it's already equal then.
     doc.text = text;

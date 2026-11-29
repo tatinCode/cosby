@@ -30,8 +30,16 @@ PlainScriptEditor::PlainScriptEditor(QWidget* parent) :
     replay_documents();
 }
 
-void PlainScriptEditor::document_loaded(const QString& file, const QString& text){
+void PlainScriptEditor::document_loaded(const QString& file, const QString& text, bool keep_view){
     page& p = m_pages[file];
+    const bool shown = p.document && p.document == m_edit->document();
+    int cursor = 0;
+    int scroll = 0;
+
+    if(keep_view){
+        cursor = shown ? m_edit->textCursor().position() : p.cursor;
+        scroll = shown ? m_edit->verticalScrollBar()->value() : p.scroll;
+    }
 
     if(!p.document){
         p.document = new QTextDocument(this);
@@ -58,8 +66,15 @@ void PlainScriptEditor::document_loaded(const QString& file, const QString& text
     p.document->setPlainText(text);     // also clears the undo history
     m_loading = false;
 
-    p.cursor = 0;
-    p.scroll = 0;
+    p.cursor = std::clamp(cursor, 0, std::max(0, p.document->characterCount() - 1));
+    p.scroll = scroll;
+
+    if(shown && keep_view){
+        QTextCursor at(p.document);
+        at.setPosition(p.cursor);
+        m_edit->setTextCursor(at);
+        m_edit->verticalScrollBar()->setValue(p.scroll);
+    }
 
     if(file == m_shown){
         m_edit->setExtraSelections({});

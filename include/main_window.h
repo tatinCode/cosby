@@ -1,7 +1,10 @@
 #pragma once
 #include <QMainWindow>
 
+#include "ui/script_disk_sync.h"
+
 #include <functional>
+#include <optional>
 
 class QAction;
 class QCloseEvent;
@@ -41,6 +44,7 @@ class MainWindow : public QMainWindow {
         //file tab
         void on_new_project_from_beatmap();
         void on_run_script();
+        void on_run_on_save(bool on);
         void on_open_project();
         void on_new_script_file();
         void on_save_project();     // the file being edited
@@ -53,6 +57,8 @@ class MainWindow : public QMainWindow {
 
         //view tab
         void on_preview_only(bool on);
+        // Scripts edited in another program: no Script panel, runs read the disk.
+        void on_external_editor(bool on);
         void on_reset_layout();
 
         //about tab
@@ -92,6 +98,11 @@ class MainWindow : public QMainWindow {
         void add_recent_project(const QString& project_file_path);
         void rebuild_recent_menu();
         void open_recent_project(const QString& project_file_path);
+        // Asks whether to drop a project that's gone from the recent list;
+        // false when it still exists.
+        bool forget_if_missing(const QString& project_file_path);
+        // On start: the project that was open when cosby was last closed.
+        void reopen_last_project();
         void restore_window_layout();
         void save_window_layout();
         // Script on the right; Timeline and Output as tabs at the bottom,
@@ -103,10 +114,13 @@ class MainWindow : public QMainWindow {
         // View menu: a checkable panel toggle with a key. When the panel is
         // open but behind another tab, the key brings it to the front
         // instead of closing it.
-        void add_panel_action(QDockWidget* dock, const QString& tip, const QKeySequence& key);
+        QAction* add_panel_action(QDockWidget* dock, const QString& tip, const QKeySequence& key);
         void toggle_panel(QDockWidget* dock);
         // Turns Preview Only off without bringing the other panels back.
         void drop_preview_only();
+        // With an external editor the Script panel stays hidden, whatever
+        // the layout says.
+        void apply_external_editor();
 
         void update_bpm_display();
         void update_playback_action(bool playing);
@@ -129,30 +143,42 @@ class MainWindow : public QMainWindow {
 
         void new_project_from_beatmap();
         void open_project();
-        // Runs the start file with the editor's texts; false (errors shown)
-        // when it fails.
+        // Runs the start file with the editor's texts (the files on disk with
+        // an external editor); false (errors shown) when it fails.
         bool run_script();
+        // After a save, with Run on Save on.
+        void run_after_save();
         void export_storyboard();
 
         // Writes the editor texts of `files` to the scripts folder; stops
-        // at the first failure (a dialog says why).
+        // at the first failure (a dialog says why). Asks first when one was
+        // changed by another program since it was loaded.
         bool save_script_files(const QStringList& files);
 
         // Asks what to do with unsaved script changes; false means cancel.
         bool maybe_save();
 
         //script files
+        // A file's text in the scripts folder; nullopt when it isn't there.
+        std::optional<QString> script_disk_text(const QString& file) const;
         // Where a file of the editor is on disk; empty without a project or
         // when it would be outside the scripts folder.
         QString script_file_path(const QString& file) const;
         // The editor's files and those on disk.
         QStringList existing_script_files() const;
+        // `folder` starts the name, e.g. "fx"; empty for the top folder.
+        void new_script_file(const QString& folder);
         void rename_script_file(const QString& file);
         void delete_script_file(const QString& file);
-        // Watches the scripts folder and its subfolders (none without a project).
+        // Closes their tabs, asking first about unsaved changes.
+        void close_script_tabs_of(const QStringList& files);
+        // The open tabs, saved for the project; next time it opens with them.
+        void store_script_tabs();
+        // Watches the scripts folder, its subfolders and script files (none
+        // without a project).
         void watch_script_folders();
-        // Takes in files added on disk, drops unmodified ones deleted there.
-        // Open files aren't reloaded.
+        // Brings in what other programs changed in the scripts folder (see
+        // ScriptDiskSync); runs the script after, with Run on Save.
         void rescan_script_files();
         void update_file_list();
         // Unsaved-changes markers: window title, file picker, Save All.
@@ -170,10 +196,16 @@ class MainWindow : public QMainWindow {
 
         //editor
         QDockWidget* m_dock_code = nullptr;
-        ScriptTitleBar* m_script_title = nullptr;   // file picker, new, rename, delete
+        ScriptTitleBar* m_script_title = nullptr;   // Files pop-up, tabs, new file
+        // While a project opens its tabs aren't the ones to remember yet.
+        bool m_opening_project = false;
         ScriptEditor* m_editor = nullptr;
         QFileSystemWatcher* m_script_watcher = nullptr;
         QTimer* m_rescan_timer = nullptr;
+        ScriptDiskSync m_disk_sync;
+        QAction* m_script_panel_action = nullptr;   // View > Script, Alt+1
+        bool m_external_editor = false;
+        bool m_run_on_save = false;
         script_host* m_script = nullptr;
 
         //output

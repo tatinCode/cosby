@@ -62,6 +62,9 @@ class ScriptEditor : public QWidget {
         // Adds a file with `text`, unmodified, without showing it. An
         // existing file gets the text, as set_text() would.
         void add_file(const QString& file, const QString& text);
+        // A file's new text from disk: like add_file(), but the cursor and
+        // scroll position stay where they were, as near as the text allows.
+        void reload_file(const QString& file, const QString& text);
         void show_file(const QString& file);
 
         // Keeps text, saved text and the marks; false when `from` isn't a
@@ -110,8 +113,9 @@ class ScriptEditor : public QWidget {
 
     protected:
         // The widget's side of the files. document_loaded() creates a file's
-        // document, or replaces its text and resets its undo history.
-        virtual void document_loaded(const QString& file, const QString& text) = 0;
+        // document, or replaces its text and resets its undo history; the
+        // cursor goes to the start unless `keep_view`.
+        virtual void document_loaded(const QString& file, const QString& text, bool keep_view) = 0;
         virtual void document_shown(const QString& file) = 0;
         virtual void document_renamed(const QString& from, const QString& to) = 0;
         virtual void document_removed(const QString& file) = 0;
@@ -143,7 +147,7 @@ class ScriptEditor : public QWidget {
             quint64 generation = 0;
         };
 
-        void load(const QString& file, const QString& text, const QString& saved_text);
+        void load(const QString& file, const QString& text, const QString& saved_text, bool keep_view = false);
         void update_modified(const QString& file);
 
         QMap<QString, document> m_documents;

@@ -2,12 +2,24 @@
 
 #include <QDir>
 #include <QDirIterator>
+#include <QFile>
+#include <QTextStream>
 
 #include <algorithm>
 
 bool is_script_file(const QString& name){
     return name.endsWith(QStringLiteral(".js"), Qt::CaseInsensitive)
         || name.endsWith(QStringLiteral(".mjs"), Qt::CaseInsensitive);
+}
+
+std::optional<QString> read_script_text(const QString& path){
+    QFile file(path);
+
+    if(!file.open(QIODevice::ReadOnly | QIODevice::Text)){
+        return std::nullopt;
+    }
+
+    return QTextStream(&file).readAll();
 }
 
 QStringList list_script_files(const QString& folder){

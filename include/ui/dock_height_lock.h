@@ -13,6 +13,9 @@ class QMainWindow;
 // this dock's tab is the one showing. When another tab comes to the front
 // (or the lock is lifted), the panel gets back the height it last had while
 // free, and the user can resize it as usual.
+//
+// Changes wait until the mouse button is up: a tab pressed on a panel that
+// then grows would jump away from the cursor, and Qt takes that for a drag.
 class DockHeightLock : public QObject {
     Q_OBJECT
 
@@ -51,6 +54,8 @@ class DockHeightLock : public QObject {
         int tab_bar_height(const QDockWidget* dock) const;
 
         void schedule_update();
+        // Holds off update() until no mouse button is down.
+        void wait_for_release();
         void lock();
         void unlock();
         void restore_free_height();
@@ -69,6 +74,7 @@ class DockHeightLock : public QObject {
         // something is.
         bool m_restore_pending = false;
         bool m_update_pending = false;
+        bool m_waiting_for_release = false;
 
         // The content's own limits, to put back.
         int m_min_height = 0;

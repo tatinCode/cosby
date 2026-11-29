@@ -232,6 +232,20 @@ class TestMonacoEditor : public QObject {
                     js_timeout_ms);
         }
 
+        void reload_keeps_the_cursor(){
+            m_editor->set_text("one\ntwo\nthree\n");
+            QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), QString("one\ntwo\nthree\n"), js_timeout_ms);
+            m_editor->go_to_line(3, 2);
+
+            const QString position = "(p => p.lineNumber + ':' + p.column)(monaco.editor.getEditors()[0].getPosition())";
+            QTRY_COMPARE_WITH_TIMEOUT(eval(*m_editor, position).toString(), QString("3:2"), js_timeout_ms);
+
+            m_editor->reload_file(m_editor->current_file(), "one\nTWO\nthree\n");
+            QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), QString("one\nTWO\nthree\n"), js_timeout_ms);
+            QCOMPARE(eval(*m_editor, position).toString(), QString("3:2"));
+            QVERIFY(!m_editor->is_modified());
+        }
+
         void autocomplete_knows_cosby_api(){
             m_editor->set_text("SceneApi.");
             QTRY_COMPARE_WITH_TIMEOUT(page_text(*m_editor), QString("SceneApi."), js_timeout_ms);

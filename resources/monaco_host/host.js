@@ -70,15 +70,25 @@
         }
     });
 
-    // setValue() also clears the model's undo history.
-    function load_file(path, text, generation) {
+    // setValue() also clears the model's undo history. A reload keeps the
+    // cursor and scroll position; restoring them clamps to the new text.
+    function load_file(path, text, generation, keep_view) {
         var entry = file_entry(path);
+        var view_state = null;
+
+        if (keep_view) {
+            view_state = path === shown ? editor.saveViewState() : entry.view_state;
+        }
 
         entry.live = false;
         entry.model.setValue(text);
         entry.generation = generation;
-        entry.view_state = null;
+        entry.view_state = path === shown ? null : view_state;
         entry.live = true;
+
+        if (view_state && path === shown) {
+            editor.restoreViewState(view_state);
+        }
         monaco.editor.setModelMarkers(entry.model, MARKER_OWNER, []);
     }
 

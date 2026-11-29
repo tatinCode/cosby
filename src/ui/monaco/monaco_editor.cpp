@@ -382,9 +382,9 @@ QString MonacoEditor::backend_name() const{
 }
 
 // Before the page is ready these do nothing: on_page_ready() replays every file.
-void MonacoEditor::document_loaded(const QString& file, const QString& text){
+void MonacoEditor::document_loaded(const QString& file, const QString& text, bool keep_view){
     if(m_ready){
-        emit m_bridge->load_requested(file, text, static_cast<double>(text_generation(file)));
+        emit m_bridge->load_requested(file, text, static_cast<double>(text_generation(file)), keep_view);
     }
 }
 

@@ -1,8 +1,10 @@
 #include "ui/dock_height_lock.h"
 
 #include <QDockWidget>
+#include <QApplication>
 #include <QEvent>
 #include <QMainWindow>
+#include <QMouseEvent>
 #include <QTabBar>
 
 #include <algorithm>
@@ -64,6 +66,11 @@ void DockHeightLock::set_free_height(int height){
 void DockHeightLock::update(){
     m_update_pending = false;
 
+    if(QGuiApplication::mouseButtons() != Qt::NoButton){
+        wait_for_release();
+        return;
+    }
+
     QDockWidget* shown = front();
 
     if(m_height > 0 && shown == m_dock){
@@ -86,6 +93,15 @@ void DockHeightLock::update(){
 }
 
 bool DockHeightLock::eventFilter(QObject* watched, QEvent* event){
+    // A move without buttons too: the release may have gone to another app.
+    if(m_waiting_for_release
+            && (event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseMove)
+            && static_cast<QMouseEvent*>(event)->buttons() == Qt::NoButton){
+        m_waiting_for_release = false;
+        qApp->removeEventFilter(this);
+        schedule_update();
+    }
+
     // The height the user gives the panel while it's free. Resizes while
     // locked, or before the free height is back, are the lock's doing.
     if(event->type() == QEvent::Resize && !m_locked && !m_restore_pending && in_group(watched)){
@@ -138,6 +154,16 @@ void DockHeightLock::schedule_update(){
 
     m_update_pending = true;
     QMetaObject::invokeMethod(this, &DockHeightLock::update, Qt::QueuedConnection);
+}
+
+void DockHeightLock::wait_for_release(){
+    if(m_waiting_for_release){
+        return;
+    }
+
+    // The release may land on any widget, or on none of the docks.
+    m_waiting_for_release = true;
+    qApp->installEventFilter(this);
 }
 
 void DockHeightLock::lock(){

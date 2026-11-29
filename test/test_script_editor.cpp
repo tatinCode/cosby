@@ -17,6 +17,25 @@ class TestScriptEditor : public QObject {
         }
 
     private slots:
+        void reload_keeps_the_cursor(){
+            PlainScriptEditor editor;
+            editor.set_files({{"main.js", "one\ntwo\nthree\n"}, {"b.js", "bee"}}, "main.js");
+
+            QTextCursor cursor = editor.text_edit()->textCursor();
+            cursor.setPosition(6);
+            editor.text_edit()->setTextCursor(cursor);
+
+            editor.reload_file("main.js", "one\nTWO\nthree\n");
+
+            QCOMPARE(editor.text("main.js"), QString("one\nTWO\nthree\n"));
+            QVERIFY(!editor.is_modified("main.js"));
+            QCOMPARE(editor.text_edit()->textCursor().position(), 6);
+
+            // A file that isn't there yet is added.
+            editor.reload_file("new.js", "n");
+            QVERIFY(editor.has_file("new.js"));
+        }
+
         void starts_empty_and_unmodified(){
             PlainScriptEditor editor;
 

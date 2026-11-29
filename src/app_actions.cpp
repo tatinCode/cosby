@@ -51,6 +51,10 @@ AppActions::AppActions(QObject* parent) : QObject(parent){
     act_run->setToolTip(tr("Run the script and refresh the preview (F5)"));
     act_run->setIcon(style->standardIcon(QStyle::SP_MediaSeekForward));
     //setIcon(Qicon(":/icon/run.svg"));     //<-for the icon
+    act_run_on_save = new QAction(tr("Run on &Save"), this);
+    act_run_on_save->setCheckable(true);
+    act_run_on_save->setToolTip(tr("Run the script whenever a script file is saved, here or in another editor"));
+
     act_export = new QAction(tr("E&xport .osb"), this);
     act_export->setToolTip(tr("Write the storyboard into the beatmap folder in osu! (asks before replacing files)"));
 
@@ -72,6 +76,11 @@ AppActions::AppActions(QObject* parent) : QObject(parent){
     act_preview_only->setCheckable(true);
     act_preview_only->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F));
     act_preview_only->setToolTip(tr("Hide all panels so the preview fills the window (Ctrl+Shift+F to bring them back)"));
+
+    act_external_editor = new QAction(tr("Use &External Editor"), this);
+    act_external_editor->setCheckable(true);
+    act_external_editor->setToolTip(tr("Edit the scripts in another program: the script panel is hidden "
+                                       "and Run Script reads the files from disk"));
 
     act_reset_layout = new QAction(tr("&Reset Layout"), this);
     act_reset_layout->setToolTip(tr("Put every panel back where it started and show them all"));
@@ -99,6 +108,7 @@ void AppActions::connect_slots(MainWindow* r){ //r is the receiver
     //project tab
     QObject::connect(act_update_beatmap, &QAction::triggered, r, &MainWindow::on_update_beatmap);
     QObject::connect(act_run, &QAction::triggered, r, &MainWindow::on_run_script);
+    QObject::connect(act_run_on_save, &QAction::toggled, r, &MainWindow::on_run_on_save);
     QObject::connect(act_export, &QAction::triggered, r, &MainWindow::on_export_osb);
 
     //playback
@@ -108,6 +118,7 @@ void AppActions::connect_slots(MainWindow* r){ //r is the receiver
     //view tab
     QObject::connect(act_preview_only, &QAction::toggled, r, &MainWindow::on_preview_only);
     QObject::connect(act_reset_layout, &QAction::triggered, r, &MainWindow::on_reset_layout);
+    QObject::connect(act_external_editor, &QAction::toggled, r, &MainWindow::on_external_editor);
 
     //help tab
     QObject::connect(act_about, &QAction::triggered, r, &MainWindow::on_about);

@@ -1,3 +1,4 @@
+#include "ui/dock_group.h"
 #include "ui/dock_height_lock.h"
 #include "ui/dock_title_bars.h"
 #include "cosby_test.h"
@@ -19,8 +20,7 @@ class TestDockLayout : public QObject {
             QDockWidget* output = nullptr;
 
             explicit window(bool tabbed){
-                main->setDockOptions(QMainWindow::AnimatedDocks | QMainWindow::AllowTabbedDocks
-                                     | QMainWindow::GroupedDragging);
+                main->setDockOptions(QMainWindow::AnimatedDocks | QMainWindow::AllowTabbedDocks);
                 main->setCentralWidget(new QWidget);
                 main->centralWidget()->setMinimumSize(1, 1);
 
@@ -127,6 +127,47 @@ class TestDockLayout : public QObject {
             lock.set_height(0);
             w.settle();
             QCOMPARE(w.timeline->height(), taller);
+        }
+
+        void the_height_waits_for_the_mouse_button(){
+            window w(true);
+            DockTitleBars bars(w.main.get(), {w.timeline, w.output});
+            DockHeightLock lock(w.main.get(), w.timeline);
+            lock.set_height(60);
+            w.settle();
+            QCOMPARE(w.timeline->height(), 60);
+
+            // As a press on the Output tab: it comes to the front while the
+            // button is still down.
+            QWidget* central = w.main->centralWidget();
+            QTest::mousePress(central, Qt::LeftButton, {}, QPoint(5, 5));
+            w.output->raise();
+            w.settle();
+            QVERIFY(w.output->height() < 100);
+
+            QTest::mouseRelease(central, Qt::LeftButton, {}, QPoint(5, 5));
+            w.settle();
+            QVERIFY(w.output->height() > 250);
+        }
+
+        void a_pinned_group_comes_back_together(){
+            window w(false);
+            w.output->setFloating(true);
+            w.settle();
+
+            pin_dock_group(w.main.get(), {w.timeline, w.output}, Qt::BottomDockWidgetArea);
+            w.settle();
+
+            QVERIFY(!w.output->isFloating());
+            QCOMPARE(w.main->dockWidgetArea(w.output), Qt::BottomDockWidgetArea);
+            QVERIFY(w.main->tabifiedDockWidgets(w.timeline).contains(w.output));
+            QCOMPARE(w.timeline->features(), QDockWidget::DockWidgetClosable);
+            QCOMPARE(w.output->features(), QDockWidget::DockWidgetClosable);
+
+            // Already together: nothing moves.
+            pin_dock_group(w.main.get(), {w.timeline, w.output}, Qt::BottomDockWidgetArea);
+            w.settle();
+            QCOMPARE(w.main->tabifiedDockWidgets(w.timeline), QList<QDockWidget*>({w.output}));
         }
 
         void a_floating_dock_is_locked_too(){

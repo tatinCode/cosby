@@ -3,10 +3,16 @@
 #include <QString>
 #include <QStringList>
 
+#include <optional>
+
 // The script files under `folder` (".js" and ".mjs", in subfolders too),
 // relative to it with '/' separators ("fx/stars.js"), sorted. Hidden files
 // and folders are skipped.
 QStringList list_script_files(const QString& folder);
+
+// A script file's text (UTF-8, "\r\n" read as "\n"); nullopt when it can't
+// be read.
+std::optional<QString> read_script_text(const QString& path);
 
 // Whether `name` is a script file name: ends in ".js" or ".mjs".
 bool is_script_file(const QString& name);

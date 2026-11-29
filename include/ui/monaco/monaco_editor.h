@@ -43,7 +43,7 @@ class MonacoEditor : public ScriptEditor {
         void ready();
 
     protected:
-        void document_loaded(const QString& file, const QString& text) override;
+        void document_loaded(const QString& file, const QString& text, bool keep_view) override;
         void document_shown(const QString& file) override;
         void document_renamed(const QString& from, const QString& to) override;
         void document_removed(const QString& file) override;

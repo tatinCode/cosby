@@ -25,6 +25,7 @@ public:
     //for the projects tab
     QAction* act_update_beatmap = nullptr;
     QAction* act_run = nullptr;
+    QAction* act_run_on_save = nullptr;
     QAction* act_export = nullptr;
 
     //playback
@@ -33,6 +34,7 @@ public:
 
     //view tab (the panel toggles are made by MainWindow, next to its docks)
     QAction* act_preview_only = nullptr;
+    QAction* act_external_editor = nullptr;
     QAction* act_reset_layout = nullptr;
 
     //project flow

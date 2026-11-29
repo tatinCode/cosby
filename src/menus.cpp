@@ -24,6 +24,7 @@ namespace Menus{
         proj->addAction(a->act_update_beatmap);
         proj->addSeparator();
         proj->addAction(a->act_run);
+        proj->addAction(a->act_run_on_save);
         proj->addAction(a->act_export);
 
         //playback tab
