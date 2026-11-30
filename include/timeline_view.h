@@ -1,8 +1,10 @@
 #pragma once
 
+#include "core/beat_grid.h"
 #include "ui/timeline_model.h"
 
 #include <QPoint>
+#include <QStringList>
 #include <QWidget>
 
 class QAction;
@@ -27,7 +29,8 @@ class QToolButton;
 // The footer shows the playhead time like osu! does (00:12:345). Clicking it
 // (or Ctrl+G) opens a box with the time in milliseconds, selected, to copy
 // or to type a time and press Enter to jump there. Up/Down steps on the
-// grid, Esc closes it.
+// grid, Esc closes it. The footer's right side shows a short status, such
+// as what the last run made.
 class TimelineView : public QWidget {
     Q_OBJECT
 
@@ -43,8 +46,9 @@ public:
     // Checkable; the time bar's button uses it, menus can too.
     QAction* compactAction() const { return m_compact_action; }
 
-    void setBpm(double bpm);
-    void setBeatOffsetMs(double offset_ms);
+    // The beatmap's red lines; each starts its own grid, as in osu!.
+    void setBeatGrid(const beat_grid& grid);
+    const beat_grid& beatGrid() const { return m_grid; }
     void setSubdivision(int div);
     void setPlayheadMs(qint64 ms);
 
@@ -55,6 +59,14 @@ public:
     // Shown in the left column while there are no rows (what to do next).
     void setEmptyHint(const QString& hint);
     const QString& emptyHint() const { return m_empty_hint; }
+
+    // The footer's right side. `texts` go from longest to shortest; the
+    // longest that fits is shown, or nothing. `details` is its tooltip;
+    // `warning` shows it in yellow. Empty `texts` clears it.
+    void setStatus(const QStringList& texts, const QString& details = {}, bool warning = false);
+    // The text shown now (empty when none fits), and where.
+    QString shownStatus() const;
+    QRect statusRect() const;
 
     // Makes every layer visible again (emits layerVisibilityChanged).
     void showAllLayers();
@@ -100,6 +112,7 @@ private:
     QRect track_rect() const;           // bars area (right of the names, above the footer)
     double center_x() const;            // where the playhead is
     QRect footer_rect() const;
+    QRect status_area() const;          // the footer right of the compact button
     int content_height() const;
     int row_at(int y) const;            // -1 when not on a row
     int row_top(int row) const;
@@ -124,6 +137,8 @@ private:
     // strip: full-colour ticks from the bottom (compact); otherwise faint
     // lines across the rows.
     void paint_grid(QPainter& p, const QRect& area, bool strip);
+    // The ticks of red line `section`, from `t0` to `t1` (ms).
+    void paint_section_grid(QPainter& p, const QRect& area, bool strip, qsizetype section, double t0, double t1);
     void paint_compact(QPainter& p, const QRect& area);
     void paint_rows(QPainter& p);
     void paint_header(QPainter& p, int row, const QRect& rect);
@@ -153,11 +168,13 @@ private:
     bool m_compact = false;
 
     //beat grid
-    double m_bpm;
-    double m_beat_offset_ms = 0.0;
+    beat_grid m_grid;
     int m_subdivision;
 
     QString m_empty_hint;
+    QStringList m_status_texts;
+    QString m_status_details;
+    bool m_status_warning = false;
     QString m_selected_key;
     unsigned m_hidden_layers = 0;   // bit per layer_t
 
@@ -169,7 +186,5 @@ private:
     bool m_press_snap = true;
     QPoint m_last_drag_pos;
 
-    double beat_ms() const { return 60000.0 / m_bpm; }
-    double step_ms() const { return beat_ms() / m_subdivision; }
     qint64 snapMs(qint64 t) const;
 };

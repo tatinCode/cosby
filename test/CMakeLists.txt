@@ -12,6 +12,9 @@ add_executable(cosby_tests
     test_directory_copy.cpp
     test_project_creator.cpp
     test_beatmap_updater.cpp
+    test_beatmap_data.cpp
+    test_beat_grid.cpp
+    test_scene_stats.cpp
     test_timeline.cpp
     test_script_host.cpp
     test_script_modules.cpp
@@ -32,13 +35,16 @@ add_executable(cosby_tests
     ${CMAKE_SOURCE_DIR}/src/project/path_utils.cpp
     ${CMAKE_SOURCE_DIR}/src/project/beatmap_updater.cpp
     ${CMAKE_SOURCE_DIR}/src/project/osu_parser.cpp
+    ${CMAKE_SOURCE_DIR}/src/project/beatmap_data.cpp
     ${CMAKE_SOURCE_DIR}/src/project/asset_paths.cpp
     ${CMAKE_SOURCE_DIR}/src/project/storyboard_export.cpp
     ${CMAKE_SOURCE_DIR}/src/project/asset_check.cpp
     ${CMAKE_SOURCE_DIR}/src/project/session.cpp
     ${CMAKE_SOURCE_DIR}/src/core/easing.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/beat_grid.cpp
     ${CMAKE_SOURCE_DIR}/src/core/name_hint.cpp
     ${CMAKE_SOURCE_DIR}/src/core/osb_writer.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/scene_stats.cpp
     ${CMAKE_SOURCE_DIR}/src/core/time_format.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/timeline_model.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/beat_snap.cpp
@@ -48,6 +54,7 @@ add_executable(cosby_tests
     ${CMAKE_SOURCE_DIR}/src/scripting/js_bridge.cpp
     ${CMAKE_SOURCE_DIR}/src/scripting/js_sprite_proxy.cpp
     ${CMAKE_SOURCE_DIR}/src/scripting/js_options.cpp
+    ${CMAKE_SOURCE_DIR}/src/scripting/js_beatmap.cpp
     ${CMAKE_SOURCE_DIR}/src/scripting/script_files.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/script_editor.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/plain_script_editor.cpp
@@ -69,6 +76,7 @@ add_executable(cosby_tests
     ${CMAKE_SOURCE_DIR}/include/scripting/script_host.h
     ${CMAKE_SOURCE_DIR}/include/scripting/js_bridge.h
     ${CMAKE_SOURCE_DIR}/include/scripting/js_sprite_proxy.h
+    ${CMAKE_SOURCE_DIR}/include/scripting/js_beatmap.h
     ${CMAKE_SOURCE_DIR}/include/ui/script_editor.h
     ${CMAKE_SOURCE_DIR}/include/ui/plain_script_editor.h
     ${CMAKE_SOURCE_DIR}/include/ui/script_title_bar.h

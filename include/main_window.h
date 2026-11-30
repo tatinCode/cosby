@@ -1,6 +1,8 @@
 #pragma once
 #include <QMainWindow>
 
+#include "core/scene_stats.h"
+#include "project/beatmap_data.h"
 #include "ui/script_disk_sync.h"
 
 #include <functional>
@@ -136,6 +138,12 @@ class MainWindow : public QMainWindow {
         // the last script run.
         void update_timeline_hint();
 
+        // The Timeline footer's status: what the last good run made. The
+        // .osb size is worked out in the background and fills in after.
+        void measure_run(const scene& sc, qint64 run_ms);
+        void show_run_status();
+        void clear_run_status();
+
         //script editor
         void attach_editor(ScriptEditor* editor);
         void on_editor_failed(const QString& reason);
@@ -245,7 +253,8 @@ class MainWindow : public QMainWindow {
         QString m_audio_file;
         QString m_background_file;
 
-        double m_bpm = 180.0;
+        // What the scripts get as `Beatmap`; empty without a project.
+        beatmap_data m_beatmap;
 
         // Set once the user agreed to close, so the re-sent close is accepted.
         bool m_close_confirmed = false;
@@ -253,4 +262,10 @@ class MainWindow : public QMainWindow {
         // The last script run since the project opened.
         enum class ScriptRun { none, succeeded, failed };
         ScriptRun m_last_run = ScriptRun::none;
+
+        scene_stats m_run_stats;
+        qint64 m_run_ms = 0;
+        // Bumped by every measure and clear, so a late .osb size from an
+        // older run is dropped.
+        int m_run_generation = 0;
 };

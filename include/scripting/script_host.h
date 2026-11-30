@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/scene.h"
+#include "project/beatmap_data.h"
 
 #include <QHash>
 #include <QObject>
@@ -26,6 +27,9 @@ struct script_sources {
     QString folder;                         // may be empty: then only `texts` exist
     QString start_file = QStringLiteral("main.js");     // relative to `folder`
     QHash<QString, QString> texts;          // relative path ("fx/stars.js") -> text
+
+    // The global `Beatmap`; without a project, an empty one at 180 BPM.
+    beatmap_data beatmap;
 };
 
 class script_host : public QObject{
@@ -65,6 +69,9 @@ class script_host : public QObject{
 
         // A new engine with print(), console and SceneApi.
         void reset_engine();
+
+        // The global `Beatmap`: `data`'s values, its helpers, all frozen.
+        void install_beatmap(const beatmap_data& data);
 
         // `error` from importing the start file, with files relative to
         // `module_folder` (the temporary copy).

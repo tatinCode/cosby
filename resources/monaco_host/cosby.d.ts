@@ -1,5 +1,5 @@
 // Types for the Cosby script API (editor autocomplete only; scripts are plain JavaScript).
-// Keep in sync with js_bridge, js_sprite_proxy and the bootstrap in script_host.cpp.
+// Keep in sync with js_bridge, js_sprite_proxy, js_beatmap and the bootstrap in script_host.cpp.
 //
 // Scripts are JavaScript modules, run in strict mode, starting from the
 // project's script file. Other files in the scripts folder (and its
@@ -234,11 +234,142 @@ interface CosbySceneApi {
     sample(time: number, path: string, options?: CosbySampleOptions): void;
 }
 
+/**
+ * Makes the storyboard: sprites, animations and sounds. Commands on the
+ * sprites it returns (fade, move, scale, ...) say what they do and when.
+ * Needs no import.
+ * @example
+ * const star = SceneApi.sprite("sb/star.png", { layer: "Foreground" });
+ * star.fade({ startTime: 1000, endTime: 1500, startValue: 0, endValue: 1 });
+ */
 declare const SceneApi: CosbySceneApi;
 
-/** Prints its arguments, separated by spaces. */
+/** A stretch of time, in ms. */
+interface CosbyTimeRange {
+    readonly startTime: number;
+    readonly endTime: number;
+}
+
+/**
+ * A line of the beatmap's [TimingPoints]. Green lines (uninherited: false)
+ * show the beat length and meter of the red line they're under.
+ */
+interface CosbyTimingPoint {
+    readonly time: number;
+    /** A red line: it sets the BPM. Green lines change slider speed and sounds. */
+    readonly uninherited: boolean;
+    /** ms per beat. */
+    readonly beatLength: number;
+    readonly bpm: number;
+    /** Beats per measure. */
+    readonly meter: number;
+    /** Slider speed multiplier of a green line (1 on red lines). */
+    readonly sliderVelocity: number;
+    readonly sampleSet: "Default" | "Normal" | "Soft" | "Drum";
+    readonly sampleIndex: number;
+    /** 0-100. */
+    readonly volume: number;
+    readonly kiai: boolean;
+}
+
+/** A note of the beatmap. x and y are osu! pixels (512 x 384 playfield). */
+interface CosbyHitObject {
+    readonly time: number;
+    /** When it ends: the end of a slider, spinner or hold; `time` for circles. */
+    readonly endTime: number;
+    readonly x: number;
+    readonly y: number;
+    readonly kind: "circle" | "slider" | "spinner" | "hold";
+    /** Starts a combo (the first note and spinners always do). */
+    readonly newCombo: boolean;
+    /** Which combo it's in, from 0. */
+    readonly combo: number;
+    /** The number on the circle, from 1. */
+    readonly comboNumber: number;
+    readonly comboColor: Readonly<CosbyRgb>;
+    readonly hitSound: { readonly whistle: boolean; readonly finish: boolean; readonly clap: boolean };
+    /** Sliders: how many times it's travelled (1 without repeats). */
+    readonly slides?: number;
+    /** Sliders: the length of one slide, in osu! pixels. */
+    readonly length?: number;
+}
+
+/**
+ * The project's beatmap (.osu). Without a project it's empty, at 180 BPM.
+ * Everything in it is read-only; the lists are sorted by time.
+ */
+interface CosbyBeatmap {
+    readonly title: string;
+    readonly titleUnicode: string;
+    readonly artist: string;
+    readonly artistUnicode: string;
+    readonly creator: string;
+    /** The difficulty name. */
+    readonly version: string;
+    readonly source: string;
+    readonly tags: readonly string[];
+    readonly mode: "osu" | "taiko" | "catch" | "mania";
+    /** Where song select starts the song, in ms; -1 when unset. */
+    readonly previewTime: number;
+    readonly difficulty: {
+        readonly hp: number;
+        readonly cs: number;
+        readonly od: number;
+        readonly ar: number;
+        readonly sliderMultiplier: number;
+        readonly sliderTickRate: number;
+    };
+
+    /** The editor's bookmarks, in ms. */
+    readonly bookmarks: readonly number[];
+    readonly timingPoints: readonly CosbyTimingPoint[];
+    readonly hitObjects: readonly CosbyHitObject[];
+    /** The beatmap's combo colours, or the default skin's when it has none. */
+    readonly comboColors: readonly Readonly<CosbyRgb>[];
+    readonly breaks: readonly CosbyTimeRange[];
+    /** Kiai sections. One still on at the end of the map ends with the last note. */
+    readonly kiai: readonly CosbyTimeRange[];
+
+    /** The BPM at `time` (ms), from the red line in effect, to 6 decimals. */
+    bpmAt(time: number): number;
+
+    /** ms per beat at `time`. */
+    beatLengthAt(time: number): number;
+
+    /**
+     * The nearest beat to `time`, in whole ms, on the same grid as the
+     * timeline: `divisor` 1 for beats, 2 for halves, 4 for quarters (1-64).
+     * @example Beatmap.snap(12345, 4)
+     */
+    snap(time: number, divisor?: number): number;
+
+    /**
+     * Every beat from `startTime` up to (not including) `endTime`, in whole
+     * ms, following BPM changes. `divisor` splits each beat (1-64).
+     * @example for (const t of Beatmap.beats(k.startTime, k.endTime)) flash.fade({ startTime: t, endTime: t + 200, startValue: 1, endValue: 0 })
+     */
+    beats(startTime: number, endTime: number, divisor?: number): number[];
+}
+
+/**
+ * The project's beatmap: notes, timing points, kiai, breaks, bookmarks,
+ * combo colours and metadata, plus helpers to snap to its beats. Read-only;
+ * without a project it's empty, at 180 BPM. Needs no import.
+ * @example
+ * for (const h of Beatmap.hitObjects) {
+ *     SceneApi.sprite("sb/ring.png", { x: h.x + 64, y: h.y + 48 })
+ *         .fade({ startTime: h.time - 300, endTime: h.time, startValue: 0, endValue: 1 });
+ * }
+ */
+declare const Beatmap: CosbyBeatmap;
+
+/**
+ * Prints its arguments to the Output panel, separated by spaces.
+ * @example print("notes:", Beatmap.hitObjects.length)
+ */
 declare function print(...values: any[]): void;
 
+/** log, warn and error all print to the Output panel, like print(). */
 declare const console: {
     log(...values: any[]): void;
     warn(...values: any[]): void;

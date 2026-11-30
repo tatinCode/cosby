@@ -7,8 +7,10 @@
 #include <QAction>
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QHelpEvent>
 #include <QLineEdit>
 #include <QSignalSpy>
+#include <QToolTip>
 #include <QtTest>
 
 #include <climits>
@@ -576,8 +578,7 @@ class TestTimelineView : public QObject {
         std::unique_ptr<TimelineView> make_view(){
             auto view = std::make_unique<TimelineView>();
             view->resize(900, 400);
-            view->setBpm(120);          // 500 ms per beat
-            view->setBeatOffsetMs(100);
+            view->setBeatGrid(beat_grid({{100, 500, 4}}));     // 120 BPM from 100 ms
             view->setSubdivision(1);
             view->show();
 
@@ -1081,8 +1082,7 @@ class TestTimelineView : public QObject {
 
         void arrows_do_not_get_stuck_on_fractional_ticks(){
             auto view = make_view();
-            view->setBpm(180);          // 333.33 ms beats
-            view->setBeatOffsetMs(0);
+            view->setBeatGrid(beat_grid({{0, 1000.0 / 3, 4}}));    // 180 BPM, 333.33 ms beats
             view->setSubdivision(2);    // 166.67 ms ticks
             QSignalSpy spy(view.get(), &TimelineView::requestSeek);
             QLineEdit* field = open_field(*view);
@@ -1094,6 +1094,26 @@ class TestTimelineView : public QObject {
 
             QCOMPARE(spy.at(0).at(0).toLongLong(), qint64(0));
             QCOMPARE(spy.at(1).at(0).toLongLong(), qint64(333));
+        }
+
+        void arrows_follow_bpm_changes(){
+            auto view = make_view();
+            // 120 BPM from 100 ms, then 200 BPM from 1300: beats 1100, 1300, 1600.
+            view->setBeatGrid(beat_grid({{100, 500, 4}, {1300, 300, 4}}));
+            QSignalSpy spy(view.get(), &TimelineView::requestSeek);
+            QLineEdit* field = open_field(*view);
+
+            view->setPlayheadMs(1100);
+            QTest::keyClick(field, Qt::Key_Up);
+            view->setPlayheadMs(1300);
+            QTest::keyClick(field, Qt::Key_Up);
+            view->setPlayheadMs(1300);
+            QTest::keyClick(field, Qt::Key_Down);
+
+            QCOMPARE(spy.count(), 3);
+            QCOMPARE(spy.at(0).at(0).toLongLong(), qint64(1300));
+            QCOMPARE(spy.at(1).at(0).toLongLong(), qint64(1600));
+            QCOMPARE(spy.at(2).at(0).toLongLong(), qint64(1100));
         }
 
         void space_types_in_the_box_but_plays_elsewhere(){
@@ -1144,6 +1164,60 @@ class TestTimelineView : public QObject {
             QCOMPARE(seek.count(), 0);
             QCOMPARE(open.count(), 0);
             QVERIFY(!view->timeField()->isVisible());
+        }
+
+        // Footer, right side: the status (what the last run made).
+
+        void the_status_sits_at_the_footers_right_edge(){
+            auto view = make_view();
+            view->setStatus({"12 sprites · 40 commands · .osb 3 KB", "12 sprites"});
+
+            QCOMPARE(view->shownStatus(), QString("12 sprites · 40 commands · .osb 3 KB"));
+            const QRect status = view->statusRect();
+            QVERIFY(status.top() >= view->height() - footer_height);
+            QVERIFY(status.right() < view->width() && status.right() > view->width() - 20);
+            QVERIFY(status.left() > header_width);     // clear of the time and the compact button
+        }
+
+        void a_narrow_footer_shows_a_shorter_status_or_none(){
+            auto view = make_view();
+            const QString full(120, 'x');
+            view->setStatus({full, "12 sprites"});
+            QCOMPARE(view->shownStatus(), QString("12 sprites"));
+
+            view->resize(header_width + 20, 400);
+            QCOMPARE(view->shownStatus(), QString());
+            QVERIFY(view->statusRect().isNull());
+        }
+
+        void the_status_stays_in_compact_mode(){
+            auto view = make_view();
+            view->setStatus({"12 sprites"});
+            view->setCompact(true);
+            view->resize(900, TimelineView::compactHeight());
+
+            QCOMPARE(view->shownStatus(), QString("12 sprites"));
+            QVERIFY(view->statusRect().top() >= view->height() - footer_height);
+        }
+
+        void hovering_the_status_shows_its_details(){
+            auto view = make_view();
+            view->setStatus({"12 sprites"}, "Script ran in 5 ms");
+
+            const QPoint at = view->statusRect().center();
+            QHelpEvent help(QEvent::ToolTip, at, view->mapToGlobal(at));
+            QApplication::sendEvent(view.get(), &help);
+
+            QCOMPARE(QToolTip::text(), QString("Script ran in 5 ms"));
+            QToolTip::hideText();
+        }
+
+        void an_empty_status_clears_it(){
+            auto view = make_view();
+            view->setStatus({"12 sprites"});
+            view->setStatus({});
+
+            QCOMPARE(view->shownStatus(), QString());
         }
 };
 
