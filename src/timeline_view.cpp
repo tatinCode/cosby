@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <optional>
 
@@ -43,6 +44,7 @@ namespace {
     const QColor selection_color(14, 99, 156, 90);
     const QColor text_color(212, 212, 212);
     const QColor dim_text_color(128, 128, 136);
+    const QColor warning_text_color(0xe5, 0xc0, 0x7b);     // Output's warning yellow
     const QColor playhead_color(200, 160, 60);
     const QColor separator_color(50, 50, 54);
 
@@ -213,7 +215,6 @@ TimelineView::TimelineView(QWidget* parent):
     QWidget(parent),
     m_pixels_per_ms(0.2),
     m_playhead_ms(0),
-    m_bpm(180.0),
     m_subdivision(4)    //1/4 by default
 {
     setMouseTracking(true);
@@ -287,13 +288,8 @@ void TimelineView::setCompact(bool compact){
     emit compactChanged(compact);
 }
 
-void TimelineView::setBpm(double bpm){
-    m_bpm = bpm > 0.0 ? bpm : 180.0;
-    update();
-}
-
-void TimelineView::setBeatOffsetMs(double offset_ms){
-    m_beat_offset_ms = offset_ms;
+void TimelineView::setBeatGrid(const beat_grid& grid){
+    m_grid = grid;
     update();
 }
 
@@ -309,6 +305,38 @@ void TimelineView::setEmptyHint(const QString& hint){
 
     m_empty_hint = hint;
     update();
+}
+
+void TimelineView::setStatus(const QStringList& texts, const QString& details, bool warning){
+    m_status_texts = texts;
+    m_status_details = details;
+    m_status_warning = warning;
+    update();
+}
+
+QString TimelineView::shownStatus() const{
+    const QFontMetrics metrics(font());
+    const int room = status_area().width();
+
+    for(const QString& text : m_status_texts){
+        if(metrics.horizontalAdvance(text) <= room){
+            return text;
+        }
+    }
+
+    return {};
+}
+
+QRect TimelineView::statusRect() const{
+    const QString text = shownStatus();
+
+    if(text.isEmpty()){
+        return {};
+    }
+
+    const QRect area = status_area();
+    const int text_width = QFontMetrics(font()).horizontalAdvance(text);
+    return QRect(area.right() - text_width + 1, area.top(), text_width, area.height());
 }
 
 void TimelineView::setPlayheadMs(qint64 ms){
@@ -378,6 +406,14 @@ double TimelineView::center_x() const{
 
 QRect TimelineView::footer_rect() const{
     return QRect(0, std::max(0, height() - footer_height), width(), footer_height);
+}
+
+QRect TimelineView::status_area() const{
+    constexpr int margin = 10;
+    const QRect footer = footer_rect();
+    const int left = time_area_width + compact_button_width + margin;
+
+    return QRect(left, footer.top() + 1, std::max(0, footer.right() - margin - left + 1), footer.height() - 1);
 }
 
 QRect TimelineView::timeLabelRect() const{
@@ -453,14 +489,7 @@ void TimelineView::resizeEvent(QResizeEvent*){
 }
 
 qint64 TimelineView::snapMs(qint64 t) const{
-    const double step = step_ms();
-
-    if(step <= 0.0){
-        return t;
-    }
-
-    const double k = std::round((t - m_beat_offset_ms) / step);
-    return std::llround(m_beat_offset_ms + k * step);
+    return std::llround(m_grid.snap(double(t), m_subdivision));
 }
 
 /**
@@ -523,11 +552,37 @@ void TimelineView::paintEvent(QPaintEvent*){
 }
 
 void TimelineView::paint_grid(QPainter& p, const QRect& area, bool strip){
-    const double beat = beat_ms();
-    const double beat_px = beat * m_pixels_per_ms;
-
     const double t0 = ms_for_x(area.left());
     const double t1 = ms_for_x(area.right());
+
+    const QList<timing_section>& sections = m_grid.sections();
+
+    for(qsizetype i = m_grid.section_index_at(t0); i < sections.size(); ++i){
+        if(i > 0 && sections.at(i).time > t1){
+            break;
+        }
+
+        paint_section_grid(p, area, strip, i, t0, t1);
+    }
+}
+
+void TimelineView::paint_section_grid(QPainter& p, const QRect& area, bool strip, qsizetype section, double t0, double t1){
+    const timing_section& s = m_grid.sections().at(section);
+    const double beat = s.beat_length;
+    const double beat_px = beat * m_pixels_per_ms;
+
+    // The section's own times: from its red line (the first one runs back
+    // as far as needed) to the next red line, which starts a grid of its own.
+    constexpr double same_time = 1e-6;
+    const double begin = section == 0 ? -std::numeric_limits<double>::infinity() : s.time - same_time;
+    const double end = m_grid.section_end(section) - same_time;
+
+    auto in_section = [&](double t){
+        return t >= begin && t < end;
+    };
+
+    t0 = std::max(t0, begin);
+    t1 = std::min(t1, end);
 
     // Ticks closer than this are left out, one division at a time: zoomed
     // out, 1/2 stays after 1/4 is gone.
@@ -557,18 +612,20 @@ void TimelineView::paint_grid(QPainter& p, const QRect& area, bool strip){
 
     if(finest > 1){
         const double step = beat / finest;
-        const qint64 first = qint64(std::floor((t0 - m_beat_offset_ms) / step));
-        const qint64 last = qint64(std::ceil((t1 - m_beat_offset_ms) / step));
+        const qint64 first = qint64(std::floor((t0 - s.time) / step));
+        const qint64 last = qint64(std::ceil((t1 - s.time) / step));
 
         for(qint64 k = first; k <= last; ++k){
             const int division = beat_division(k, finest);
-            if(division == 1){
-                continue;   // drawn as a beat line
+            const double t = s.time + double(k) * step;
+
+            if(division == 1 || !in_section(t)){
+                continue;   // beats are drawn as beat lines
             }
 
             p.setPen(pen_for(division, 55));
 
-            const double x = x_for_ms(m_beat_offset_ms + k * step);
+            const double x = x_for_ms(t);
             if(strip){
                 p.drawLine(QPointF(x, area.bottom() - tick_height(division)), QPointF(x, area.bottom()));
             }
@@ -584,15 +641,21 @@ void TimelineView::paint_grid(QPainter& p, const QRect& area, bool strip){
         beat_every *= 2;
     }
 
-    const qint64 first_beat = qint64(std::floor((t0 - m_beat_offset_ms) / beat));
-    const qint64 last_beat = qint64(std::ceil((t1 - m_beat_offset_ms) / beat));
+    const qint64 first_beat = qint64(std::floor((t0 - s.time) / beat));
+    const qint64 last_beat = qint64(std::ceil((t1 - s.time) / beat));
 
     // Round down to a multiple of beat_every (also for negative beats).
     const qint64 start = qint64(std::floor(double(first_beat) / beat_every)) * beat_every;
 
     for(qint64 k = start; k <= last_beat; k += beat_every){
-        const double x = x_for_ms(m_beat_offset_ms + k * beat);
-        const bool measure = k % 4 == 0;
+        const double t = s.time + double(k) * beat;
+
+        if(!in_section(t)){
+            continue;
+        }
+
+        const double x = x_for_ms(t);
+        const bool measure = k % s.meter == 0;
 
         p.setPen(pen_for(1, measure ? 100 : 60));
 
@@ -747,6 +810,14 @@ void TimelineView::paint_footer(QPainter& p){
         // Lined up with the text inside the box (measured), so nothing jumps.
         p.drawText(timeLabelRect().adjusted(3, 1, 0, 1), Qt::AlignVCenter | Qt::AlignLeft,
                 format_osu_timestamp(m_playhead_ms));
+    }
+
+    const QString status = shownStatus();
+
+    if(!status.isEmpty()){
+        p.setFont(font());
+        p.setPen(m_status_warning ? warning_text_color : dim_text_color);
+        p.drawText(statusRect(), Qt::AlignVCenter | Qt::AlignRight, status);
     }
 }
 
@@ -995,6 +1066,11 @@ bool TimelineView::event(QEvent* e){
 
         if(!m_time_edit->isVisible() && timeLabelRect().contains(help->pos())){
             QToolTip::showText(help->globalPos(), time_field_help(), this, timeLabelRect());
+            return true;
+        }
+
+        if(!m_status_details.isEmpty() && statusRect().contains(help->pos())){
+            QToolTip::showText(help->globalPos(), m_status_details, this, statusRect());
             return true;
         }
         const int row = row_at(help->pos().y());
@@ -1321,17 +1397,10 @@ void TimelineView::commit_time_field(){
 }
 
 void TimelineView::step_time_field(int direction, bool whole_beat){
-    const double step = whole_beat ? beat_ms() : step_ms();
-    if(step <= 0.0){
-        return;
-    }
-
     // Next grid tick in that direction. Ticks fall between whole ms, so
     // anything within 0.6 ms of one counts as on it.
-    const double k = (time_field_base() - m_beat_offset_ms) / step;
-    const double eps = 0.6 / step;
-    const double next = direction > 0 ? std::floor(k + eps) + 1 : std::ceil(k - eps) - 1;
-    const qint64 target = std::llround(m_beat_offset_ms + next * step);
+    const int divisor = whole_beat ? 1 : m_subdivision;
+    const qint64 target = std::llround(m_grid.next_tick(double(time_field_base()), direction, divisor, 0.6));
 
     set_time_field_error(false);
     m_time_edit->setText(QString::number(target));

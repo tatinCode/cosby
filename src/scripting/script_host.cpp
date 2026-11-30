@@ -1,6 +1,7 @@
 #include "scripting/script_host.h"
 
 #include "core/name_hint.h"
+#include "scripting/js_beatmap.h"
 #include "scripting/js_bridge.h"
 #include "scripting/script_files.h"
 
@@ -100,6 +101,47 @@ void script_host::reset_engine(){
             )JS"),
             QStringLiteral("<bootstrap>")   //filename for error stacks
             );
+}
+
+void script_host::install_beatmap(const beatmap_data& data){
+    auto* beatmap = new js_beatmap(eng_.get(), data, eng_.get());
+
+    // Bound for the same reason as SceneApi's functions: an error in a
+    // helper points at the script line that called it. Optional divisors
+    // default here, so the native side always gets one to check.
+    const QJSValue make = eng_->evaluate(
+            QStringLiteral(R"JS(
+            (function(data, native){
+                function freeze(value){
+                    if(value !== null && typeof value === "object" && !Object.isFrozen(value)){
+                        Object.freeze(value);
+                        for(var key in value){
+                            freeze(value[key]);
+                        }
+                    }
+                    return value;
+                }
+
+                data.bpmAt = function(time){
+                    return native.bpmAt(time);
+                }.bind(null);
+                data.beatLengthAt = function(time){
+                    return native.beatLengthAt(time);
+                }.bind(null);
+                data.snap = function(time, divisor){
+                    return native.snap(time, divisor === undefined ? 1 : divisor);
+                }.bind(null);
+                data.beats = function(startTime, endTime, divisor){
+                    return native.beats(startTime, endTime, divisor === undefined ? 1 : divisor);
+                }.bind(null);
+
+                return freeze(data);
+            })
+            )JS"),
+            QStringLiteral("<bootstrap>")
+            );
+
+    eng_->globalObject().setProperty("Beatmap", make.call({beatmap->data(), eng_->newQObject(beatmap)}));
 }
 
 namespace {
@@ -244,6 +286,7 @@ namespace {
 
 std::optional<script_error> script_host::evaluate(const script_sources& sources, const QString& preload_source){
     reset_engine();
+    install_beatmap(sources.beatmap);
 
     // The copy is what runs: the engine reads the files itself, and the
     // unsaved editor text has to be among them.

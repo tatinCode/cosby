@@ -17,6 +17,8 @@ namespace Menus{
         file->addAction(a->act_save);
         file->addAction(a->act_save_all);
         file->addSeparator();
+        file->addAction(a->act_export);
+        file->addSeparator();
         file->addAction(a->act_exit);
 
         //project tab
@@ -25,7 +27,6 @@ namespace Menus{
         proj->addSeparator();
         proj->addAction(a->act_run);
         proj->addAction(a->act_run_on_save);
-        proj->addAction(a->act_export);
 
         //playback tab
         auto* playback = bar->addMenu("P&layback");

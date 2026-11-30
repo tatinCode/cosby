@@ -14,6 +14,7 @@
 #include "project/storyboard_export.h"
 #include "project/asset_check.h"
 #include "core/osb_writer.h"
+#include "core/scene_stats.h"
 #include "ui/script_editor.h"
 #include "ui/script_editor_factory.h"
 #include "ui/script_title_bar.h"
@@ -40,6 +41,9 @@
 #include <QTextStream>
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
+#include <QFuture>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QFileSystemWatcher>
 #include <QLineEdit>
 #include <QFileDialog>
@@ -61,6 +65,7 @@
 #include <QGridLayout>
 
 #include <algorithm>
+#include <limits>
 
 namespace {
     // Where an Output warning or error points to.
@@ -104,6 +109,28 @@ namespace {
         }
 
         return QDir(folder_path).filePath(choice);
+    }
+
+    // 180, or 123.45: as many decimals as the map has, up to 6 digits.
+    QString bpm_text(double bpm){
+        return QString::number(bpm, 'g', 6);
+    }
+
+    // "180", or "120–180" for a map that changes BPM.
+    QString bpm_range_text(const beat_grid& grid){
+        double low = std::numeric_limits<double>::infinity();
+        double high = 0.0;
+
+        for(const timing_section& section : grid.sections()){
+            const double bpm = 60000.0 / section.beat_length;
+            low = std::min(low, bpm);
+            high = std::max(high, bpm);
+        }
+
+        const QString low_text = bpm_text(low);
+        const QString high_text = bpm_text(high);
+
+        return low_text == high_text ? low_text : low_text + QChar(0x2013) + high_text;
     }
 
     std::optional<BeatmapImportInfo> read_beatmap(const QString& beatmap_file_path, QString* error){
@@ -285,6 +312,7 @@ MainWindow::MainWindow(QWidget* parent):
     connect(m_timeline, &TimelineView::scrubFinished, m_playback, &playback_controller::end_scrub);
     connect(m_playback, &playback_controller::timeChanged, m_preview, &PreviewWidget::set_time_ms);
     connect(m_playback, &playback_controller::timeChanged, m_timeline, &TimelineView::setPlayheadMs);
+    connect(m_playback, &playback_controller::timeChanged, this, &MainWindow::update_bpm_display);
     connect(m_playback, &playback_controller::playingChanged, this, &MainWindow::update_playback_action);
     connect(m_playback, &playback_controller::songProblem, this, [this](const QString& message){
         append_output(message, OutputKind::warning);
@@ -369,7 +397,6 @@ void MainWindow::create_toolbar(){
     //beatmap BPM (hidden until a project is open)
     m_bpm_label = new QLabel(tb);
     m_bpm_label->setObjectName("toolbar_bpm");
-    m_bpm_label->setToolTip(tr("Beatmap BPM"));
     m_bpm_action = tb->addWidget(m_bpm_label);
 
     //beat division selector
@@ -388,13 +415,6 @@ void MainWindow::create_toolbar(){
         m_timeline->setSubdivision(division_box->itemData(index).toInt());
     });
     tb->addWidget(division_box);
-
-    //push export actions to the right edge
-    auto* spacer = new QWidget(tb);
-    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    tb->addWidget(spacer);
-
-    tb->addAction(m_actions->act_export);
 }
 
 void MainWindow::create_output_dock(){
@@ -501,8 +521,23 @@ void MainWindow::update_playback_action(bool playing){
 
 void MainWindow::update_bpm_display(){
     const bool has_project = !m_project_file_path.isEmpty();
+    const beat_grid& grid = m_timeline->beatGrid();
 
-    m_bpm_label->setText(has_project ? tr("%1 BPM ").arg(m_bpm, 0, 'g', 6) : QString());
+    // At the playhead: maps that change BPM show where they are.
+    const QString text = has_project ? tr("%1 BPM ").arg(bpm_text(grid.bpm_at(double(m_playback->time())))) : QString();
+
+    if(m_bpm_label->text() != text){
+        m_bpm_label->setText(text);
+    }
+
+    const QString range = bpm_range_text(grid);
+    const QString tip = range.contains(QChar(0x2013)) ? tr("Beatmap BPM at the playhead (%1 in this beatmap)").arg(range)
+                                                      : tr("Beatmap BPM");
+
+    if(m_bpm_label->toolTip() != tip){
+        m_bpm_label->setToolTip(tip);
+    }
+
     m_bpm_action->setVisible(has_project);
 }
 
@@ -650,7 +685,7 @@ void MainWindow::on_update_beatmap(){
     // Only the beatmap is reloaded; the script editor (and unsaved edits) is untouched.
     apply_beatmap(*beatmap);
 
-    show_info(QString("Beatmap updated: BPM %1").arg(m_bpm));
+    show_info(tr("Beatmap updated: BPM %1").arg(bpm_range_text(m_timeline->beatGrid())));
 }
 
 void MainWindow::on_open_project(){
@@ -838,6 +873,7 @@ bool MainWindow::run_script(){
     script_sources sources;
     sources.folder = m_scripts_folder;
     sources.start_file = m_start_file;
+    sources.beatmap = m_beatmap;
 
     // An external editor's files are on disk; without a project there's
     // only the editor's text.
@@ -847,7 +883,10 @@ bool MainWindow::run_script(){
         }
     }
 
+    QElapsedTimer run_timer;
+    run_timer.start();
     const auto error = m_script->evaluate(sources);
+    const qint64 run_ms = run_timer.elapsed();
 
     if(error.has_value()){
         QList<ScriptError> errors;
@@ -884,6 +923,10 @@ bool MainWindow::run_script(){
     m_timeline->setScene(&m_script->current_scene());
 
     const scene& sc = m_script->current_scene();
+
+    // A failed run never gets here, so the footer keeps describing the
+    // scene the Timeline still shows.
+    measure_run(sc, run_ms);
 
     // Without a project there's nowhere to find sound files.
     m_playback->set_samples(sc.samples, m_project_root.isEmpty()
@@ -1516,6 +1559,7 @@ bool MainWindow::open_project_file(const QString& project_file_path){
     m_playback->set_samples({}, {});
     m_preview->set_scene(nullptr);
     m_timeline->setScene(nullptr);
+    clear_run_status();
     m_timeline->showAllLayers();
     m_output->clear();
     m_last_run = ScriptRun::none;
@@ -1559,10 +1603,9 @@ void MainWindow::apply_beatmap(const BeatmapImportInfo& beatmap){
     m_osu_file = beatmap.osu_file_path;
     m_audio_file = beatmap.audio_file;
     m_background_file = beatmap.background_file;
-    m_bpm = beatmap.bpm;
+    m_beatmap = beatmap.beatmap;
 
-    m_timeline->setBpm(m_bpm);
-    m_timeline->setBeatOffsetMs(beatmap.beat_offset_ms);
+    m_timeline->setBeatGrid(m_beatmap.grid());
     m_preview->set_asset_folders(asset_folders(m_project_root, m_asset_root));
     m_playback->set_song(beatmap_file_path(m_audio_file));
     m_preview->set_placeholder_background(beatmap_file_path(m_background_file));
@@ -1582,6 +1625,37 @@ QString MainWindow::beatmap_file_path(const QString& name) const{
     const QString file = normalize_asset_path(name);
 
     return is_safe_asset_path(file) ? QDir(m_asset_root).filePath(file) : QString();
+}
+
+void MainWindow::measure_run(const scene& sc, qint64 run_ms){
+    const int generation = ++m_run_generation;
+    m_run_stats = measure_scene(sc);
+    m_run_ms = run_ms;
+    show_run_status();
+
+    if(m_run_stats.is_empty()){
+        return;
+    }
+
+    // A copy (cheap: shared until changed), as the next run replaces the
+    // script's scene. Dropped if the window goes first.
+    QtConcurrent::run(osb_size, sc).then(this, [this, generation](qint64 bytes){
+        if(generation == m_run_generation){
+            m_run_stats.osb_bytes = bytes;
+            show_run_status();
+        }
+    });
+}
+
+void MainWindow::show_run_status(){
+    m_timeline->setStatus(scene_stats_texts(m_run_stats), scene_stats_details(m_run_stats, m_run_ms),
+            m_run_stats.osb_bytes >= large_osb_bytes);
+}
+
+void MainWindow::clear_run_status(){
+    ++m_run_generation;
+    m_run_stats = {};
+    m_timeline->setStatus({});
 }
 
 void MainWindow::update_timeline_hint(){
