@@ -23,6 +23,10 @@ struct osb_warning{
  * Numbers use '.' and at most 4 decimals; colours are whole 0-255 values.
  * Flip/additive that last for good are written with end = start, which is
  * how osu! spells "permanent".
+ *
+ * A sprite's image_scale is multiplied into its S commands (in loops and
+ * triggers too); one without an S outside triggers gets a constant S of it
+ * at its first command.
  */
 QString write_osb(const scene& sc, QList<osb_warning>* warnings = nullptr);
 

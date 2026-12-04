@@ -46,10 +46,11 @@ struct export_plan{
  * Works out what exporting the scene to target_folder would write, without
  * writing anything.
  *
- * Images are taken from assets_folder (the project's assets/) and copied when
- * the beatmap folder lacks them or has a different version. An image that is
- * only in the beatmap copy is copied back if the beatmap folder lost it, but
- * never replaces the beatmap folder's own file. Unsafe paths (absolute, "..")
+ * Images are taken from assets_folder (the project's assets/) or the
+ * project's generated/ folder (text sprites), and copied when the beatmap
+ * folder lacks them or has a different version. An image that is only in the
+ * beatmap copy is copied back if the beatmap folder lost it, but never
+ * replaces the beatmap folder's own file. Unsafe paths (absolute, "..")
  * are skipped; write_osb() warns about them.
  *
  * Fails when target_folder doesn't exist or lies inside project_root (that

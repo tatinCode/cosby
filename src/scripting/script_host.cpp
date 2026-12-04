@@ -92,6 +92,14 @@ void script_host::reset_engine(){
                         var at = caller();
                         return native.animation(path, options === undefined ? {} : options, at.url, at.line);
                     }.bind(null),
+                    text: function(text, options){
+                        var at = caller();
+                        return native.text(text, options === undefined ? {} : options, at.url, at.line);
+                    }.bind(null),
+                    letters: function(text, options){
+                        var at = caller();
+                        return native.letters(text, options === undefined ? {} : options, at.url, at.line);
+                    }.bind(null),
                     sample: function(time, path, options){
                         var at = caller();
                         native.sample(time, path, options === undefined ? {} : options, at.url, at.line);
@@ -298,7 +306,7 @@ std::optional<script_error> script_host::evaluate(const script_sources& sources,
     }
 
     const QString folder = copy.path();
-    bridge_->begin_run(folder);   //fresh scene
+    bridge_->begin_run(folder, sources.generated_folder, sources.asset_folders);   //fresh scene
 
     if(const auto problem = copy_sources(sources, folder)){
         return script_error{*problem};
@@ -331,6 +339,10 @@ std::optional<script_error> script_host::evaluate(const script_sources& sources,
     }
 
     return std::nullopt;
+}
+
+const QList<script_warning>& script_host::warnings() const{
+    return bridge_->warnings();
 }
 
 std::optional<script_error> script_host::evaluate(const QString& source, const QString& preload_source){

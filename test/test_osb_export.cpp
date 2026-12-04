@@ -411,7 +411,7 @@ class TestAssetPaths : public QObject{
             QVERIFY(write_file(beatmap + "/bg.jpg", "bg"));
 
             const QStringList folders = asset_folders(dir.path(), beatmap);
-            QCOMPARE(folders, QStringList({assets, beatmap}));
+            QCOMPARE(folders, QStringList({assets, dir.filePath("generated"), beatmap}));
 
             QCOMPARE(read_file(find_asset(folders, "sb\\a.png")), QByteArray("assets"));
             QCOMPARE(read_file(find_asset(folders, "bg.jpg")), QByteArray("bg"));

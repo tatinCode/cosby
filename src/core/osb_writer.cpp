@@ -123,6 +123,17 @@ namespace {
         return (start == end ? start : start + end).join(',');
     }
 
+    // An S command outside triggers, which sets the scale for the whole life
+    // of the sprite (before its first S, osu! uses that one's start value).
+    bool has_own_scale(const sprite& s){
+        auto is_scale = [](const command& cmd){ return cmd.type == cmd_t::scale; };
+
+        return std::any_of(s.cmds.begin(), s.cmds.end(), is_scale)
+            || std::any_of(s.loops.begin(), s.loops.end(), [&is_scale](const loop_group& loop){
+                   return std::any_of(loop.cmds.begin(), loop.cmds.end(), is_scale);
+               });
+    }
+
     QString sprite_label(const sprite& s){
         return s.name.isEmpty() ? QFileInfo(s.path).fileName() : s.name;
     }
@@ -136,7 +147,15 @@ QString write_osb(const scene& sc, QList<osb_warning>* warnings){
     };
 
     // One command line; depth 1 for the sprite's own, 2 inside L/T.
-    auto write_command = [&warn](QString& out, const sprite& s, const command& cmd, int depth){
+    auto write_command = [&warn](QString& out, const sprite& s, const command& written, int depth){
+        command cmd = written;
+
+        // osu! multiplies S and V, so the image's own scale goes into S only.
+        if(cmd.type == cmd_t::scale){
+            cmd.v0 *= s.image_scale;
+            cmd.v1 *= s.image_scale;
+        }
+
         int end_time = cmd.t1;
 
         if(cmd.t1 < cmd.t0){
@@ -212,6 +231,18 @@ QString write_osb(const scene& sc, QList<osb_warning>* warnings){
                 out += QString("Sprite,%1,%2,\"%3\",%4,%5\n").arg(
                         osb_layer_name(s.layer), osb_origin_name(s.origin), path,
                         osb_number(s.x), osb_number(s.y));
+            }
+
+            const time_span life = lifetime_of(s);
+
+            if(s.image_scale != 1.0 && life.valid && !has_own_scale(s)){
+                // Nothing to multiply it into: an S of its own, for the
+                // whole life of the sprite (triggers' S are multiplied).
+                command base;
+                base.type = cmd_t::scale;
+                base.t0 = base.t1 = life.start;
+                base.v0 = base.v1 = 1.0;
+                write_command(out, s, base, 1);
             }
 
             for(const command& cmd : s.cmds){

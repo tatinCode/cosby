@@ -13,6 +13,7 @@
 #include "project/asset_paths.h"
 #include "project/storyboard_export.h"
 #include "project/asset_check.h"
+#include "project/text_files.h"
 #include "core/osb_writer.h"
 #include "core/scene_stats.h"
 #include "ui/script_editor.h"
@@ -875,6 +876,12 @@ bool MainWindow::run_script(){
     sources.start_file = m_start_file;
     sources.beatmap = m_beatmap;
 
+    // Without a project, text sprites get no images, like every other sprite.
+    if(!m_project_root.isEmpty()){
+        sources.generated_folder = QDir(m_project_root).filePath(generated_folder_name);
+        sources.asset_folders = asset_folders(m_project_root, m_asset_root);
+    }
+
     // An external editor's files are on disk; without a project there's
     // only the editor's text.
     if(!m_external_editor || m_scripts_folder.isEmpty()){
@@ -924,6 +931,10 @@ bool MainWindow::run_script(){
 
     const scene& sc = m_script->current_scene();
 
+    // Text images this run didn't use; a failed run keeps them, as the
+    // Preview and the Timeline still show the scene before it.
+    remove_unused_text_images(sources.generated_folder, sc);
+
     // A failed run never gets here, so the footer keeps describing the
     // scene the Timeline still shows.
     measure_run(sc, run_ms);
@@ -953,6 +964,15 @@ bool MainWindow::run_script(){
             if(problem.source.known()){
                 warnings.append(ScriptError{problem.source.line, 0, problem.message, true, problem.source.file});
             }
+        }
+    }
+
+    // Things the script did that work, but likely not as meant.
+    for(const script_warning& warning : m_script->warnings()){
+        append_output(warning.message, OutputKind::warning, warning.where);
+
+        if(warning.where.known()){
+            warnings.append(ScriptError{warning.where.line, 0, warning.message, true, warning.where.file});
         }
     }
 

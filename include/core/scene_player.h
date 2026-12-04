@@ -301,7 +301,9 @@ inline void draw_sprite(QPainter& p, const sprite& s, int ms, const QHash<QStrin
     const QPointF pivot(state.x, state.y);
     p.translate(pivot);
     p.rotate(state.rot * 180.0 / M_PI);
-    p.scale(state.scale * state.scale_x, state.scale * state.scale_y);
+    // The placeholder of a missing image shows at its own size.
+    const double image_scale = pix ? s.image_scale : 1.0;
+    p.scale(state.scale * state.scale_x * image_scale, state.scale * state.scale_y * image_scale);
     p.translate(-pivot);
 
     // Where the origin lands on screen (flips below don't move it).

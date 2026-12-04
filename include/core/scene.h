@@ -147,6 +147,12 @@ struct sprite
     double frame_delay{0.0};    // ms per frame
     animation_loop_t loop_type{animation_loop_t::loop_forever};
 
+    // How big the image shows on top of the commands' scale: text sprites'
+    // images are drawn bigger than they show (see text_supersample), so
+    // osu!'s upscaling keeps them sharp. The commands keep the script's
+    // values; the .osb and the preview multiply this in.
+    double image_scale{1.0};
+
     bool is_animation() const { return frame_count > 0; }
 };
 

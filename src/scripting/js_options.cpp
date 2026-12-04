@@ -81,6 +81,19 @@ QString js_args::text(const QJSValue& value, const char* name, bool numbers_too)
     return {};
 }
 
+bool js_args::boolean(const QJSValue& value, const char* name, bool fallback){
+    if(!ok()){
+        return fallback;
+    }
+
+    if(!value.isBool()){
+        fail(QStringLiteral("%1 must be true or false (got %2)").arg(QString::fromLatin1(name), describe(value)));
+        return fallback;
+    }
+
+    return value.toBool();
+}
+
 bool js_args::numbers(const QJSValue& value, const char* name, int count, double* out){
     if(!ok()){
         return false;
@@ -162,6 +175,10 @@ QString js_options::text(const char* key, const QString& fallback, bool numbers_
 
     const QString read = m_args.text(value(key), key, numbers_too);
     return ok() ? read : fallback;
+}
+
+bool js_options::boolean(const char* key, bool fallback){
+    return has(key) ? m_args.boolean(value(key), key, fallback) : fallback;
 }
 
 bool js_options::numbers(const char* key, int count, double* out){

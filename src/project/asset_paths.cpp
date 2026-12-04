@@ -53,7 +53,8 @@ QStringList asset_folders(const QString& project_root, const QString& beatmap_fo
     QStringList folders;
 
     if(!project_root.isEmpty()){
-        folders << QDir(project_root).filePath(assets_folder_name);
+        folders << QDir(project_root).filePath(assets_folder_name)
+                << QDir(project_root).filePath(generated_folder_name);
     }
 
     if(!beatmap_folder.isEmpty()){

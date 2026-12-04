@@ -27,6 +27,7 @@ add_executable(cosby_tests
     test_script_title_bar.cpp
     test_session.cpp
     test_script_disk_sync.cpp
+    test_text_sprites.cpp
 
     #code under test
     ${CMAKE_SOURCE_DIR}/src/project/project_file.cpp
@@ -40,12 +41,14 @@ add_executable(cosby_tests
     ${CMAKE_SOURCE_DIR}/src/project/storyboard_export.cpp
     ${CMAKE_SOURCE_DIR}/src/project/asset_check.cpp
     ${CMAKE_SOURCE_DIR}/src/project/session.cpp
+    ${CMAKE_SOURCE_DIR}/src/project/text_files.cpp
     ${CMAKE_SOURCE_DIR}/src/core/easing.cpp
     ${CMAKE_SOURCE_DIR}/src/core/beat_grid.cpp
     ${CMAKE_SOURCE_DIR}/src/core/name_hint.cpp
     ${CMAKE_SOURCE_DIR}/src/core/osb_writer.cpp
     ${CMAKE_SOURCE_DIR}/src/core/scene_stats.cpp
     ${CMAKE_SOURCE_DIR}/src/core/time_format.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/text_image.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/timeline_model.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/beat_snap.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/preview_widget.cpp

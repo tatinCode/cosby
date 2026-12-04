@@ -86,6 +86,54 @@ interface CosbyAnimationOptions extends CosbySpriteOptions {
     loopType?: "LoopForever" | "LoopOnce";
 }
 
+/** 0-255 per channel, or "#rrggbb" / "#rgb". */
+type CosbyTextColor = CosbyRgb | `#${string}`;
+
+interface CosbyTextOptions extends CosbySpriteOptions {
+    /**
+     * A font file in the project's assets/ (or the beatmap folder), like
+     * "fonts/title.ttf", or the name of an installed font, like "Arial".
+     * A font file goes with the project; an installed font only works on
+     * computers that have it. Default: the system's font.
+     *
+     * Characters the font doesn't have are drawn in another installed font
+     * that has them, or as empty boxes if none has; either gives a warning
+     * on the line. A font with every character needed (e.g. a Japanese font
+     * for "Hello 世界") makes the text the same on every computer.
+     */
+    font?: string;
+    /** Font size in storyboard pixels (the playfield is 480 tall). Default 32. */
+    size?: number;
+    /** Default white, so color() commands can tint it. */
+    color?: CosbyTextColor;
+    /** Default false. */
+    bold?: boolean;
+    /** Default false. */
+    italic?: boolean;
+    /** Around the letters. */
+    outline?: {
+        /** Pixels. Default 2. */
+        width?: number;
+        /** Default black. */
+        color?: CosbyTextColor;
+    };
+    /** Behind the letters (and the outline). */
+    shadow?: {
+        /** Offset in pixels. Default 2. */
+        x?: number;
+        /** Offset in pixels. Default 2. */
+        y?: number;
+        /** Default black. */
+        color?: CosbyTextColor;
+        /** 0-1. Default 0.5. */
+        opacity?: number;
+    };
+    /** Extra pixels between letters; below 0 brings them closer. Default 0. */
+    letterSpacing?: number;
+    /** Of the lines of a text with "\n" in it. Default "center". */
+    align?: "left" | "center" | "right";
+}
+
 interface CosbySampleOptions {
     /** Default "Foreground". Not "Overlay". Fail/Pass play only in that state. */
     layer?: "Background" | "Foreground" | "Pass" | "Fail";
@@ -232,10 +280,34 @@ interface CosbySceneApi {
      * @example SceneApi.sample(1500, "sb/hit.wav", { volume: 70 })
      */
     sample(time: number, path: string, options?: CosbySampleOptions): void;
+
+    /**
+     * Adds a text as a sprite. Cosby draws it into an image in the project's
+     * generated/ folder (sb/text/...), which export copies like any other.
+     * The same text in the same look shares one image. "\n" starts a new line.
+     *
+     * Images are drawn at twice the size and shown at half, so the text stays
+     * sharp when osu! scales the storyboard up; scale() values work as usual.
+     * @example
+     * SceneApi.text("Chorus", { font: "fonts/title.ttf", size: 48, outline: { width: 3 } })
+     *     .fade({ startTime: 1000, endTime: 1500, startValue: 0, endValue: 1 });
+     */
+    text(text: string, options?: CosbyTextOptions): CosbySprite;
+
+    /**
+     * Adds a sprite for each letter of the text (spaces are left out), in
+     * the order they're read. Each is centred on where text() would show it,
+     * with origin "Center" so it scales and rotates in place; `origin` and
+     * `position` place the whole text. Letters that look the same share one image.
+     * @example
+     * SceneApi.letters("HELLO", { size: 40 }).forEach((letter, i) =>
+     *     letter.fade({ startTime: 1000 + i * 80, endTime: 1300 + i * 80, startValue: 0, endValue: 1 }));
+     */
+    letters(text: string, options?: CosbyTextOptions): CosbySprite[];
 }
 
 /**
- * Makes the storyboard: sprites, animations and sounds. Commands on the
+ * Makes the storyboard: sprites, animations, texts and sounds. Commands on the
  * sprites it returns (fade, move, scale, ...) say what they do and when.
  * Needs no import.
  * @example

@@ -1,11 +1,13 @@
 #pragma once
 
 #include "core/scene.h"
+#include "scripting/script_warning.h"
 #include "project/beatmap_data.h"
 
 #include <QHash>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include <memory>
 #include <optional>
@@ -30,6 +32,11 @@ struct script_sources {
 
     // The global `Beatmap`; without a project, an empty one at 180 BPM.
     beatmap_data beatmap;
+
+    // Text sprites: their images are written to `generated_folder` (none
+    // are when it's empty), and font files are looked up in `asset_folders`.
+    QString generated_folder;
+    QStringList asset_folders;
 };
 
 class script_host : public QObject{
@@ -57,6 +64,9 @@ class script_host : public QObject{
         scene& current_scene() {
             return sc_;
         }
+
+        // What the last run warned about (see script_warning.h).
+        const QList<script_warning>& warnings() const;
 
     signals:
         // Text from print() / console.* in the script.

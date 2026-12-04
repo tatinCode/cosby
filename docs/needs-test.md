@@ -22,3 +22,27 @@ check by hand in the app. Tick them off once they've been tried.
   - Output says "Beatmap updated: BPM …", with a range for maps that change BPM.
   - Running the script again uses the new timing and notes in `Beatmap`.
   - Unsaved script edits are untouched.
+
+## Text sprites (`sprites-galore`)
+
+- [ ] **Text in the preview.** Run `SceneApi.text("Hello", { size: 40, outline: { width: 3 } })`
+  with a fade, in an open project.
+  - The text shows at the right size, sharp at any zoom of the Preview.
+  - `generated/sb/text/` in the project has one `hello-….png`; changing the
+    text and running again replaces it (the old file is gone).
+  - `font: "fonts/x.ttf"` with a font in `assets/fonts/` uses it; a typo in
+    the name gives an error on that line with a "Did you mean" hint.
+  - `SceneApi.letters("HELLO")` with a staggered fade shows the letters
+    where the whole text would be.
+  - `SceneApi.text("Hello 世界", { font: "fonts/x.ttf" })` with a Latin-only
+    font gives a yellow warning in Output and on the line, naming 世, 界 and
+    the font they're drawn in instead; the run still succeeds. The same
+    call in a `for` loop gives one warning, not one per pass.
+
+- [ ] **Text in osu!.** Export, then play the map in osu! stable and lazer,
+  full screen at 1080p or more.
+  - The text is sharp, the same size and place as in the Preview.
+  - `scale()` and `scaleVec()` on a text behave as in the Preview, also
+    inside a `loop()`.
+  - A `trigger()` with a `scale()` on a text (e.g. on HitSoundClap) grows it
+    by what the script says, not double.

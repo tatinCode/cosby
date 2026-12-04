@@ -131,6 +131,14 @@ std::optional<export_plan> plan_export(
         }
     }
 
+    // The project's own files: the images the scripts use, and the ones
+    // cosby made (text sprites).
+    QStringList own_folders{assets_folder};
+
+    if(!project_root.isEmpty()){
+        own_folders << QDir(project_root).filePath(generated_folder_name);
+    }
+
     QSet<QString> seen;
 
     for(const QString& used : used_files(sc)){
@@ -144,7 +152,7 @@ std::optional<export_plan> plan_export(
 
         const QString destination = target_dir.filePath(path);
         const bool in_target = QFileInfo(destination).isFile();
-        const QString from_assets = find_asset({assets_folder}, path);
+        const QString from_assets = find_asset(own_folders, path);
 
         if(!from_assets.isEmpty()){
             if(!in_target || !same_contents(from_assets, destination)){

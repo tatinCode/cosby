@@ -33,6 +33,8 @@ class js_args {
         int integer(const QJSValue& value, const char* name, int fallback = 0);
         // A string; with numbers_too also a number (osu!'s easing numbers).
         QString text(const QJSValue& value, const char* name, bool numbers_too = false);
+        // true or false.
+        bool boolean(const QJSValue& value, const char* name, bool fallback = false);
         // [x, y] or [r, g, b]: an array of `count` (2 or 3) finite numbers,
         // stored in `out`. False, with `out` untouched, on a problem.
         bool numbers(const QJSValue& value, const char* name, int count, double* out);
@@ -67,11 +69,16 @@ class js_options {
         double number(const char* key, double fallback);
         int integer(const char* key, int fallback);
         QString text(const char* key, const QString& fallback, bool numbers_too = false);
+        bool boolean(const char* key, bool fallback);
         // False, with `out` untouched, when the key is missing or there's a problem.
         bool numbers(const char* key, int count, double* out);
 
-    private:
         QJSValue value(const char* key) const;
+
+        // Reports a problem with the options, like a bad value they hold.
+        void fail(const QString& message) { m_args.fail(message); }
+
+    private:
 
         QJSValue m_opts;
         js_args m_args;
